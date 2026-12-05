@@ -71,7 +71,15 @@ def _env_float(nom: str, defaut: float) -> float:
 
 
 def periode_actuelle(maintenant: datetime | None = None) -> str:
-    force = os.environ.get("YASB_THEME_FORCE", "").strip().lower()
+    # relu dans le .env à chaque vérification : forcer ou libérer la période sans redémarrer
+    force = os.environ.get("YASB_THEME_FORCE", "")
+    try:
+        from dotenv import dotenv_values
+
+        force = dotenv_values(os.path.join(DEFAULT_CONFIG_DIRECTORY, ".env")).get("YASB_THEME_FORCE") or ""
+    except Exception:
+        pass
+    force = force.strip().lower()
     if force in ("jour", "nuit"):
         return force
     maintenant = maintenant or datetime.now(UTC)
