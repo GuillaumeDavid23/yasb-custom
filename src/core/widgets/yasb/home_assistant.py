@@ -11,6 +11,7 @@ from functools import partial
 from typing import Any
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.utils.tooltip import set_tooltip
@@ -18,7 +19,7 @@ from core.utils.utilities import PopupWidget, ToastNotifier
 from core.validation.widgets.yasb.home_assistant import AppareilsConfig, MaisonConfig
 from core.widgets.base import BaseWidget
 from core.widgets.services.home_assistant.client import HomeAssistant, configure
-from settings import SCRIPT_PATH
+from settings import DEFAULT_CONFIG_DIRECTORY, SCRIPT_PATH
 
 _MODES = {
     "off": "Arrêt",
@@ -331,6 +332,43 @@ class MaisonWidget(_BaseHa):
             "scene": "",
         }.get(dom, "")
 
+    @staticmethod
+    def _icone_image(cmd: Any, e: dict) -> str:
+        """Icônes dessinées pour ce que Segoe Fluent n'a pas (volet, fenêtre, portail)."""
+        if cmd.icon and cmd.icon.lower().endswith(".png"):
+            return cmd.icon if os.path.isfile(cmd.icon) else ""
+        if cmd.icon:
+            return ""
+        dossier = os.path.join(DEFAULT_CONFIG_DIRECTORY, "icones", "maison")
+        eid = e["entity_id"]
+        dom = eid.split(".", 1)[0]
+        nom = ""
+        if dom == "cover":
+            nom = "portail" if "portail" in eid or "gate" in eid else "volet"
+        elif dom == "binary_sensor" and e.get("attributes", {}).get("device_class") in ("window", "opening", "door"):
+            nom = "fenetre"
+        chemin = os.path.join(dossier, f"{nom}.png") if nom else ""
+        return chemin if chemin and os.path.isfile(chemin) else ""
+
+    @staticmethod
+    def _teinter(chemin: str, classe: str) -> QPixmap:
+        couleur = {"on": "#ffb36b", "warn": "#ffc46b", "alert": "#ff6b81"}.get(classe, "#c9bfff")
+        source = QPixmap(chemin)
+        dpr = 2.0
+        cote = int(18 * dpr)
+        source = source.scaled(
+            cote, cote, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+        resultat = QPixmap(source.size())
+        resultat.fill(Qt.GlobalColor.transparent)
+        p = QPainter(resultat)
+        p.drawPixmap(0, 0, source)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        p.fillRect(resultat.rect(), QColor(couleur))
+        p.end()
+        resultat.setDevicePixelRatio(dpr)
+        return resultat
+
     def _agir(self, cmd: Any) -> None:
         e = self._etats.get(cmd.entity)
         if not e:
@@ -365,7 +403,13 @@ class MaisonWidget(_BaseHa):
         lay = QHBoxLayout(b)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
-        ic = QLabel(cmd.icon or self._icone_defaut(e))
+        image = self._icone_image(cmd, e)
+        if image:
+            ic = QLabel()
+            ic.setPixmap(self._teinter(image, classe))
+            ic.setFixedWidth(22)
+        else:
+            ic = QLabel(cmd.icon or self._icone_defaut(e))
         ic.setProperty("class", f"command-icon {classe}")
         lay.addWidget(ic)
         txt = QVBoxLayout()
