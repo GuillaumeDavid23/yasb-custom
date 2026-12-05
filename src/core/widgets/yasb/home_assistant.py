@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import threading
+from datetime import UTC
 from functools import partial
 from typing import Any
 
@@ -651,6 +652,28 @@ _ICONES = {
 }
 
 
+def _age_secondes(e: dict) -> float | None:
+    from datetime import datetime
+
+    brut = e.get("last_reported") or e.get("last_updated") or e.get("last_changed")
+    if not brut:
+        return None
+    try:
+        quand = datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (datetime.now(UTC) - quand).total_seconds()
+
+
+def _duree(s: float) -> str:
+    h = int(s // 3600)
+    if h >= 48:
+        return f"{h // 24} jours"
+    if h >= 1:
+        return f"{h} h"
+    return f"{int(s // 60)} min"
+
+
 def _bluetooth() -> list[dict]:
     """Accessoires Bluetooth connectés au PC qui donnent leur niveau de batterie."""
     try:
@@ -776,13 +799,22 @@ class AppareilsWidget(_BaseHa):
             niveau: int | None = round(float(e.get("state")))
         except TypeError, ValueError:
             niveau = None
+        # Une montre ou un téléphone qui ne remonte plus rien garde son dernier état dans HA
+        # (souvent « plein, en charge ») : au-delà de 2 h sans nouvelle, l'info est signalée
+        # comme ancienne et la charge n'est plus affichée.
+        age = _age_secondes(e)
+        ancien = age is not None and age > 2 * 3600
+        source = "via Home Assistant"
+        if ancien:
+            source = f"pas de nouvelles depuis {_duree(age)} : vérifie l'appli Home Assistant de l'appareil"
         return {
             "id": e["entity_id"],
             "nom": nom,
             "type": type_,
             "niveau": niveau,
-            "charge": etat_charge in ("charging", "full", "en charge"),
-            "source": "via Home Assistant",
+            "charge": (etat_charge in ("charging", "full", "en charge")) and not ancien,
+            "ancien": ancien,
+            "source": source,
         }
 
     def _mettre_a_jour(self) -> None:
@@ -810,7 +842,7 @@ class AppareilsWidget(_BaseHa):
         if not self.config.notifications:
             return
         for a in self._appareils():
-            if a["niveau"] is None:
+            if a["niveau"] is None or a.get("ancien"):
                 continue
             if a["niveau"] < self.config.low_threshold and not a["charge"]:
                 if a["id"] not in self._alertes:
@@ -840,7 +872,15 @@ class AppareilsWidget(_BaseHa):
         for a in apps:
             ligne = QFrame()
             niveau = a["niveau"] if a["niveau"] is not None else 0
-            etat = "charge" if a["charge"] else "bas" if niveau < self.config.low_threshold else ""
+            etat = (
+                "ancien"
+                if a.get("ancien")
+                else "charge"
+                if a["charge"]
+                else "bas"
+                if niveau < self.config.low_threshold
+                else ""
+            )
             ligne.setProperty("class", f"device {etat}".strip())
             g = QGridLayout(ligne)
             g.setContentsMargins(0, 0, 0, 0)
@@ -866,7 +906,8 @@ class AppareilsWidget(_BaseHa):
             )
             g.addWidget(barre, 1, 1, 1, 2)
             source = QLabel(a["source"])
-            source.setProperty("class", "device-source")
+            source.setProperty("class", f"device-source {etat}".strip())
+            source.setWordWrap(True)
             g.addWidget(source, 2, 1, 1, 2)
             g.setColumnStretch(1, 1)
             layout.addWidget(ligne)
