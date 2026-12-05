@@ -81,6 +81,7 @@ jobs:
             YASB 2.0.9 avec l'interface traduite en français.
             Installateur non signé : Windows affichera un avertissement SmartScreen
             (Informations complémentaires > Exécuter quand même).
-            Activer la traduction : `language: fr` en tête de config.yaml.
+            Activer la traduction : ligne `YASB_LANGUAGE=fr` dans ~/.config/yasb/.env
+            (ou `language: fr` en tête de config.yaml).
           files: src/dist/out/*.msi
           make_latest: true
