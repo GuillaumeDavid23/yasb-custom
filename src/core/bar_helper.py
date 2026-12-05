@@ -671,6 +671,22 @@ class AppBarManager(QAbstractNativeEventFilter):
                 self._bar_intended_state[hwnd] = True
 
 
+def _est_masquee(hwnd: int) -> bool:
+    """Fenêtre « cloaked » : sur un autre bureau virtuel, appli UWP suspendue, etc. Elle
+    reste « visible » pour EnumWindows mais n'est pas à l'écran : elle ne doit pas cacher
+    le dock. Réduite aussi (IsIconic)."""
+    try:
+        if ctypes.windll.user32.IsIconic(hwnd):
+            return True
+        cloaked = ctypes.c_int(0)
+        # DWMWA_CLOAKED = 14
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0:
+            return cloaked.value != 0
+    except Exception:
+        pass
+    return False
+
+
 class MaximizedWindowWatcher(QObject):
     """Watches for any maximized window on the bar's monitor and toggles autohide accordingly."""
 
@@ -712,6 +728,8 @@ class MaximizedWindowWatcher(QObject):
                         return True
                     window_monitor = MonitorFromWindow(hwnd)
                     if window_monitor != bar_monitor:
+                        return True
+                    if _est_masquee(hwnd):
                         return True
                     if is_window_maximized(hwnd):
                         has_maximized = True
