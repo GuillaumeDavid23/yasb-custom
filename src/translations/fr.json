@@ -258,6 +258,42 @@
   },
   "regex": [
     [
+      "^Humidity (.+)$",
+      "Humidité \\1"
+    ],
+    [
+      "^Pressure (.+)$",
+      "Pression \\1"
+    ],
+    [
+      "^Cloud (.+)$",
+      "Nuages \\1"
+    ],
+    [
+      "^UV Index (.+)$",
+      "Indice UV \\1"
+    ],
+    [
+      "^Rain chance (.+)$",
+      "Risque de pluie \\1"
+    ],
+    [
+      "^Snow chance (.+)$",
+      "Risque de neige \\1"
+    ],
+    [
+      "^Wind (.+)$",
+      "Vent \\1"
+    ],
+    [
+      "^Visibility (.+)$",
+      "Visibilité \\1"
+    ],
+    [
+      "^Precipitation (.+)$",
+      "Précipitations \\1"
+    ],
+    [
       "^5-Hour Window$",
       "Fenêtre de 5 heures"
     ],

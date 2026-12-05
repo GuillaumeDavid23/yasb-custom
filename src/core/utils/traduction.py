@@ -90,6 +90,9 @@ def _charger(fichier: Path) -> None:
             logging.warning("Règle de traduction ignorée %r : %s", paire, e)
 
 
+_SEPARATEURS = re.compile(r"(\s*\u2022\s*|\n|\s+\u00b7\s+)")
+
+
 @lru_cache(maxsize=4096)
 def traduire(texte: str) -> str:
     """Traduit un texte d'interface. Renvoie le texte d'origine s'il est inconnu."""
@@ -101,6 +104,11 @@ def traduire(texte: str) -> str:
     propre = texte.strip()
     if propre != texte and propre in _exact:
         return texte.replace(propre, _exact[propre])
+    # Texte composé (« Humidité 94% • Pression ... » ou plusieurs lignes) : chaque
+    # morceau est traduit séparément, sinon une règle avalerait toute la phrase.
+    morceaux = _SEPARATEURS.split(texte)
+    if len(morceaux) > 1:
+        return "".join(m if i % 2 else traduire(m) for i, m in enumerate(morceaux))
     for motif, remplacement in _regex:
         if motif.search(texte):
             return _finir(motif.sub(remplacement, texte))
@@ -123,6 +131,20 @@ def _envelopper_methode(classe, nom: str, index: int = 0) -> None:
 
     methode._traduit = True
     setattr(classe, nom, methode)
+
+
+def _envelopper_draw_text(classe) -> None:
+    """Textes dessinés à la main (graphiques météo...) : le dernier argument texte est traduit."""
+    origine = classe.drawText
+    if getattr(origine, "_traduit", False):
+        return
+
+    def draw_text(self, *args, **kwargs):
+        args = tuple(traduire(a) if isinstance(a, str) else a for a in args)
+        return origine(self, *args, **kwargs)
+
+    draw_text._traduit = True
+    classe.drawText = draw_text
 
 
 def _envelopper_init(classe) -> None:
@@ -175,7 +197,7 @@ def installer(langue: str | None) -> None:
         logging.warning("Aucune traduction trouvée pour la langue « %s »", langue)
         return
 
-    from PyQt6.QtGui import QAction
+    from PyQt6.QtGui import QAction, QPainter
     from PyQt6.QtWidgets import (
         QAbstractButton,
         QCheckBox,
@@ -200,6 +222,7 @@ def installer(langue: str | None) -> None:
     _envelopper_methode(QWidget, "setToolTip")
     _envelopper_methode(QAction, "setToolTip")
     _envelopper_methode(QMenu, "setTitle")
+    _envelopper_draw_text(QPainter)
     _envelopper_add_action(QMenu)
     _envelopper_methode(QMenu, "addMenu", 0)
 

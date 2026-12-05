@@ -196,6 +196,8 @@ class PomodoroWidget(BaseWidget):
             elapsed = max_value - self._remaining_time
             percent = (elapsed / max_value) * 100 if max_value > 0 else 0
             self.progress_widget.set_value(percent)
+            # Anneau vide au repos : il ne dit rien, on ne l'affiche qu'une fois le minuteur lancé.
+            self.progress_widget.setVisible(self._is_running or self._is_paused or elapsed > 0)
 
         for part in label_parts:
             part = part.strip()
