@@ -19,6 +19,7 @@ from core.utils.controller import start_cli_server
 from core.utils.mode_dev import demarrer as demarrer_mode_dev
 from core.utils.single_instance import single_instance_lock
 from core.utils.system_colors import SystemColorsService
+from core.utils.theme_auto import demarrer as demarrer_theme_auto
 from core.utils.traduction import installer as installer_traduction
 from core.utils.update_service import get_update_service, start_update_checker
 from core.watcher import create_observer
@@ -84,6 +85,7 @@ async def main_async(app: YASBApplication):
         manager.initialize_bars(init=True)
         masquer_barre_windows(app)
         demarrer_mode_dev()
+        demarrer_theme_auto()
         # Initialise file watcher if needed
         observer = create_observer(manager) if config.watch_config or config.watch_stylesheet else None
         if observer:
