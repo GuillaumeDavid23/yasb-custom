@@ -92,6 +92,7 @@ class ActiveWindowWidget(BaseWidget):
             self._widget_container_layout.addWidget(self._window_icon_label)
         self._widget_container_layout.addWidget(self._window_title_text)
         self.register_callback("toggle_label", self._toggle_title_text)
+        self.register_callback("window_menu", self._menu_fenetre)
         self.callback_left = self.config.callbacks.on_left
         self.callback_right = self.config.callbacks.on_right
         self.callback_middle = self.config.callbacks.on_middle
@@ -221,6 +222,51 @@ class ActiveWindowWidget(BaseWidget):
             self._set_no_window_or_hide()
         except Exception:
             logging.exception("Failed handling destroy event for HWND %s", hwnd)
+
+    def _menu_fenetre(self) -> None:
+        """Menu de la fenêtre active (comme le menu d'application de macOS) : agrandir,
+        réduire, fermer, ouvrir l'emplacement du programme, copier le titre."""
+        import ctypes
+        import subprocess
+
+        from PyQt6.QtGui import QCursor, QGuiApplication
+        from PyQt6.QtWidgets import QMenu
+
+        info = self._win_info
+        if not info or not info.get("hwnd"):
+            return
+        hwnd = int(info["hwnd"])
+        user32 = ctypes.windll.user32
+        titre = str(info.get("title") or "")
+        exe = ""
+        try:
+            exe = str((info.get("process") or {}).get("name") or "")
+            pid = int((info.get("process") or {}).get("pid") or 0)
+        except (TypeError, ValueError, AttributeError):
+            pid = 0
+
+        menu = QMenu(self)
+        menu.setProperty("class", "context-menu")
+        nom = os.path.splitext(exe)[0] if exe else "Fenêtre"
+        entete = menu.addAction(nom)
+        entete.setEnabled(False)
+        menu.addSeparator()
+        agrandie = bool(user32.IsZoomed(hwnd))
+        menu.addAction("Restaurer" if agrandie else "Agrandir", lambda: user32.ShowWindow(hwnd, 9 if agrandie else 3))
+        menu.addAction("Réduire", lambda: user32.ShowWindow(hwnd, 6))
+        menu.addSeparator()
+        menu.addAction("Copier le titre", lambda: QGuiApplication.clipboard().setText(titre))
+
+        chemin = str((info.get("process") or {}).get("path") or "")
+
+        def emplacement() -> None:
+            subprocess.Popen(["explorer.exe", "/select,", chemin])
+
+        if chemin:
+            menu.addAction("Ouvrir l'emplacement du programme", emplacement)
+        menu.addSeparator()
+        menu.addAction("Fermer", lambda: user32.PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
+        menu.exec(QCursor.pos())
 
     def _toggle_title_text(self) -> None:
         self._show_alt = not self._show_alt
