@@ -52,8 +52,48 @@ def _compile(chemin: str) -> bool:
         return False
 
 
+def _dossier_captures() -> str:
+    racine = os.environ.get("YASB_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config", "yasb")
+    return os.path.join(racine, "captures")
+
+
+def _captures() -> None:
+    """Outil d'audit : si le fichier captures/demande existe, chaque fenêtre de premier niveau
+    de YASB (barres, dock, menus ouverts) est enregistrée en PNG avec sa géométrie, sans
+    toucher à l'écran de l'utilisateur. Le fichier demande est ensuite supprimé."""
+    dossier = _dossier_captures()
+    demande = os.path.join(dossier, "demande")
+    if not os.path.exists(demande):
+        return
+    from PyQt6.QtWidgets import QApplication
+
+    lignes = []
+    for i, w in enumerate(QApplication.topLevelWidgets()):
+        if w.width() < 4 or w.height() < 4:
+            continue
+        classe = type(w).__name__
+        nom = f"{i:02d}-{classe}-{(w.property('class') or w.objectName() or '').split(' ')[0]}".rstrip("-")
+        try:
+            w.grab().save(os.path.join(dossier, nom + ".png"))
+            g = w.geometry()
+            lignes.append(f"{nom}\tvisible={w.isVisible()}\t{g.x()},{g.y()} {g.width()}x{g.height()}")
+        except Exception as e:
+            lignes.append(f"{nom}\terreur {e}")
+    with open(os.path.join(dossier, "index.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lignes) + "\n")
+    try:
+        os.remove(demande)
+    except OSError:
+        pass
+    logging.info("Mode dev : %d captures enregistrées dans %s", len(lignes), dossier)
+
+
 def _verifier() -> None:
     global _etat
+    try:
+        _captures()
+    except Exception as e:
+        logging.warning("Mode dev : captures impossibles : %s", e)
     nouvel = _instantane()
     modifies = [c for c, t in nouvel.items() if _etat.get(c) != t]
     if not modifies:
