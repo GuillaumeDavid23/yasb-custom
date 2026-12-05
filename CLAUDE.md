@@ -50,7 +50,8 @@ Python 3.14). Les fenêtres YASB appartiennent à `pythonw.exe`.
 | Mémoire : RAM WSL, vider le cache, arrêter WSL | `widgets/services/memoire/section.py` |
 | Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs) | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
 | Fenêtre active : menu (agrandir, réduire, copier le titre, emplacement, fermer) | `widgets/yasb/active_window.py` |
-| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier | `widgets/yasb/projets.py` |
+| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
+| Alertes : jour rouge Tempo (pastille + notification la veille), quota Claude à 80 % | `home_assistant.py`, `claude_usage.py` (`tempo-alerte.json`, `claude-alertes.json`) |
 | Mises à jour depuis les releases du fork, winget réparé | update service |
 | Entretien : vérification à chaque push, suivi hebdo de l'officiel | `.github/workflows/`, `.fork/base-officielle` |
 
@@ -65,9 +66,10 @@ Home Assistant sur `192.168.1.114:8123`, Claude Code et Docker sous WSL Ubuntu.
 
 ## Pistes non encore faites
 
-Alerte jour rouge Tempo, « faire sonner mon téléphone », alarme et portail dans la barre,
-alerte quota Claude à 80 %, chrono de facturation, GitLab (MR), mode soirée, GPU,
-NAS UGREEN, Stream Deck.
+« Faire sonner mon téléphone », alarme et portail dans la barre, GitLab (MR), mode
+soirée, GPU, NAS UGREEN, Stream Deck. Styles à ajouter dans styles.css : `.projets-menu`
+(`.chrono-recap`, `.open.chrono`, `.retry`, `.empty.error`), `.projets-widget .chrono`,
+`.claude-usage .widget-container.alerte`.
 
 À faire côté GitHub par Guillaume : branche par défaut `fr-2.0.9`, autoriser Actions à
 créer des pull requests.
