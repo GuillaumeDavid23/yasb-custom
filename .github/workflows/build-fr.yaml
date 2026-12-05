@@ -39,7 +39,7 @@ jobs:
         run: |
           $settingsPath = 'src/settings.py'
           $content = Get-Content $settingsPath -Raw
-          $content = $content -replace 'RELEASE_CHANNEL = "[^"]*"', 'RELEASE_CHANNEL = "fr"'
+          $content = $content -replace 'RELEASE_CHANNEL = "[^"]*"', 'RELEASE_CHANNEL = "fr-${{ github.run_number }}"'
           Set-Content -Path $settingsPath -Value $content -NoNewline
         shell: pwsh
 
@@ -60,7 +60,7 @@ jobs:
 
       - name: Vérifier que la traduction est embarquée
         run: |
-          $fr = Get-ChildItem -Path src/build -Recurse -Filter fr.json | Select-Object -First 1
+          $fr = Get-ChildItem -Path src/dist -Recurse -Filter fr.json | Select-Object -First 1
           if (-not $fr) { throw 'translations/fr.json absent de la compilation' }
           Write-Host "Traduction embarquée : $($fr.FullName)"
         shell: pwsh

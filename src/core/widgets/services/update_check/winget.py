@@ -14,9 +14,11 @@ To work around this, we use the Windows ConPTY API
 import ctypes
 import ctypes.wintypes
 import logging
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 
 from core.utils.win32.bindings.kernel32 import kernel32
@@ -276,25 +278,40 @@ def upgrade_packages(package_ids: list[str]) -> None:
     """
     powershell = _PWSH
     if package_ids:
+        # Le script est écrit dans un fichier temporaire : passé en ligne de commande,
+        # il dépasse la limite de 8191 caractères de cmd.exe dès une trentaine de
+        # paquets et la fenêtre ne s'ouvre jamais.
         count = len(package_ids)
-        package_label = "package" if count == 1 else "packages"
         lines: list[str] = [
+            "$ErrorActionPreference = 'Continue'",
             "Write-Host '========================================='",
-            f"Write-Host 'YASB found {count} {package_label} ready to update'",
+            f"Write-Host '{count} mise(s) à jour à installer'",
             "Write-Host '========================================='",
         ]
         for pid in package_ids:
             lines.append(f"Write-Host ' - {pid}'")
         lines.append("Write-Host ''")
+        lines.append("$echecs = @()")
         for pid in package_ids:
-            lines.append(f"Write-Host '>> Upgrading {pid} ...' -ForegroundColor Cyan")
+            lines.append(f"Write-Host '>> Mise à jour de {pid}...' -ForegroundColor Cyan")
             lines.append(
-                f"winget upgrade --id '{pid}'"
+                f"winget upgrade --id '{pid}' --exact"
                 f" --accept-source-agreements --accept-package-agreements"
                 f" --disable-interactivity --force"
             )
-        script = "; ".join(lines)
-        command = f'start "Winget Upgrade" "{powershell}" -NoExit -Command "{script}"'
+            lines.append(f"if ($LASTEXITCODE -ne 0) {{ $echecs += '{pid}' }}")
+        lines += [
+            "Write-Host ''",
+            "if ($echecs.Count -eq 0) { Write-Host 'Tout est à jour.' -ForegroundColor Green }",
+            "else { Write-Host ('Échec pour : ' + ($echecs -join ', ')) -ForegroundColor Yellow }",
+            "Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue",
+        ]
+        fd, script_path = tempfile.mkstemp(prefix="yasb-maj-", suffix=".ps1")
+        with os.fdopen(fd, "w", encoding="utf-8-sig") as f:
+            f.write("\r\n".join(lines))
+        command = (
+            f'start "Mises à jour" "{powershell}" -NoExit -ExecutionPolicy Bypass -File "{script_path}"'
+        )
     else:
-        command = f'start "Winget Upgrade" "{powershell}" -NoExit -Command "winget upgrade --all"'
+        command = f'start "Mises à jour" "{powershell}" -NoExit -Command "winget upgrade --all --include-unknown"'
     subprocess.Popen(command, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)

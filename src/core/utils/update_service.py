@@ -29,6 +29,9 @@ from settings import APP_ID, BUILD_VERSION, IS_FROZEN, RELEASE_CHANNEL, SCRIPT_P
 GITHUB_API_URL = "https://api.github.com/repos/amnweb/yasb/releases/latest"
 GITHUB_API_PREVIEW_URL = "https://api.github.com/repos/amnweb/yasb/releases/tags/preview"
 GITHUB_FALLBACK_URL = "https://api.yasb.dev/github-meta.json"
+# Version française (fork) : les mises à jour viennent du fork, jamais du dépôt officiel,
+# sinon une mise à jour officielle écraserait la traduction.
+GITHUB_API_FR_URL = "https://api.github.com/repos/GuillaumeDavid23/yasb-custom/releases/latest"
 USER_AGENT_HEADER = {"User-Agent": "YASB Updater"}
 CHECK_INTERVAL = 60 * 60  # 60 minutes
 LAST_CHECK_FILE = app_data_path("last_update_check")
@@ -110,7 +113,15 @@ class UpdateService:
             return "preview"
         if RELEASE_CHANNEL.startswith("pr-"):
             return "pr"
+        if RELEASE_CHANNEL.startswith("fr-"):
+            return "fr"
         return "stable"
+
+    @staticmethod
+    def _fr_build_number(text: str) -> int:
+        """Numéro de build d'un canal « fr-N » ou d'un tag « fr-N » (0 si absent)."""
+        match = re.search(r"fr-(\d+)", text or "")
+        return int(match.group(1)) if match else 0
 
     def _get_current_commit_hash(self) -> str:
         """Extract commit hash from preview RELEASE_CHANNEL.
@@ -213,6 +224,10 @@ class UpdateService:
     def _fetch_release_data(self, check_channel: str, timeout: int) -> dict[str, Any]:
         """Fetch release data from GitHub API with fallback to metadata endpoint."""
         context = ssl.create_default_context(cafile=certifi.where())
+        if check_channel == "fr":
+            request = urllib.request.Request(GITHUB_API_FR_URL, headers=USER_AGENT_HEADER)
+            with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
+                return json.loads(response.read())
         api_url = GITHUB_API_PREVIEW_URL if check_channel == "preview" else GITHUB_API_URL
 
         try:
@@ -262,6 +277,9 @@ class UpdateService:
 
         try:
             release_data = self._fetch_release_data(check_channel, timeout)
+
+            if check_channel == "fr":
+                return self._check_fr_release(release_data, skip_version_check)
 
             # YASB 2.x never updates to 3.0.0 or later
             version_text = release_data.get("name" if check_channel == "preview" else "tag_name", "")
@@ -319,6 +337,25 @@ class UpdateService:
         except Exception as e:
             logging.error("Unexpected error checking for updates: %s", e)
             raise
+
+    def _check_fr_release(self, release_data: dict[str, Any], skip_version_check: bool) -> ReleaseInfo | None:
+        """Mise à jour du canal français : tag « fr-N » comparé au build installé."""
+        tag = release_data.get("tag_name", "")
+        latest = self._fr_build_number(tag)
+        if not skip_version_check and latest <= self._fr_build_number(RELEASE_CHANNEL):
+            return None
+        pattern = f"yasb-fr-{_get_msi_arch_suffix()}.msi"
+        msi_asset = next((a for a in release_data.get("assets", []) if a.get("name", "").lower() == pattern), None)
+        if not msi_asset:
+            raise ValueError(f"No MSI installer found for {ARCHITECTURE} architecture")
+        return ReleaseInfo(
+            version=f"{BUILD_VERSION}-fr.{latest}",
+            changelog=release_data.get("body", ""),
+            download_url=cast(str, msi_asset.get("browser_download_url")),
+            asset_name=msi_asset.get("name", ""),
+            asset_size=msi_asset.get("size"),
+            architecture=ARCHITECTURE or "",
+        )
 
     def should_check_for_updates(self) -> bool:
         """Determine if enough time has passed since last update check.
