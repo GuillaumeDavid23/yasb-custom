@@ -5,7 +5,7 @@ from typing import Any, override
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QCloseEvent, QResizeEvent
-from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from core.utils.qobject import is_valid_qobject
 from core.utils.stat_popup import GraphWidget
@@ -19,7 +19,7 @@ from core.widgets.services.claude_usage.token_history import TokenHistoryService
 
 _TOKEN_PERIODS: list[tuple[str, str]] = [
     ("session", "Session"),
-    ("today", "Today"),
+    ("today", "Day"),  # court : les 5 boutons tiennent sur la largeur du menu
     ("week", "Week"),
     ("month", "Month"),
     ("year", "Year"),
@@ -92,6 +92,8 @@ class ClaudeUsageWidget(BaseWidget):
         self._period_buttons: dict[str, QPushButton] = {}
         self._token_total_label: QLabel | None = None
         self._token_graph: GraphWidget | None = None
+        self._token_empty_label: QLabel | None = None
+        self._token_graph_container: QFrame | None = None
         self._model_container: QFrame | None = None
         self._model_layout: QGridLayout | None = None
         if self.config.token_history.enabled:
@@ -548,8 +550,10 @@ class ClaudeUsageWidget(BaseWidget):
         for key, text in _TOKEN_PERIODS:
             btn = QPushButton(text)
             btn.setProperty("class", "period-btn")
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(partial(self._select_period, key))
-            toggle_layout.addWidget(btn)
+            toggle_layout.addWidget(btn, 1)
             self._period_buttons[key] = btn
         layout.addWidget(toggle)
 
@@ -557,8 +561,17 @@ class ClaudeUsageWidget(BaseWidget):
         self._token_total_label.setProperty("class", "token-total")
         layout.addWidget(self._token_total_label)
 
+        # État vide : plutôt qu'un « 0 » au-dessus d'une ligne plate, une phrase claire.
+        self._token_empty_label = QLabel("No Claude Code activity for this period")
+        self._token_empty_label.setProperty("class", "token-empty")
+        self._token_empty_label.setWordWrap(True)
+        self._token_empty_label.setVisible(False)
+        layout.addWidget(self._token_empty_label)
+
+        self._token_graph_container = None
         if th.show_graph:
             graph_container = QFrame()
+            self._token_graph_container = graph_container
             graph_container.setProperty("class", "graph-container")
             graph_layout = QVBoxLayout(graph_container)
             graph_layout.setContentsMargins(0, 0, 0, 0)
@@ -587,8 +600,14 @@ class ClaudeUsageWidget(BaseWidget):
                 active = key == self._selected_period
                 btn.setProperty("class", "period-btn active" if active else "period-btn")
                 refresh_widget_style(btn)
+            series = self._token_summary.get("series_by_period", {}).get(self._selected_period, [])
+            total = totals.get(self._selected_period)
+            empty = not total and not any(series)
+            if self._token_empty_label is not None:
+                self._token_empty_label.setVisible(empty)
+            if self._token_graph_container is not None:
+                self._token_graph_container.setVisible(not empty)
             if self._token_graph is not None:
-                series = self._token_summary.get("series_by_period", {}).get(self._selected_period, [])
                 peak = max(series) if series else 0
                 normalized = [(v / peak * 100.0) if peak else 0.0 for v in series]
                 if len(normalized) == 1:
@@ -608,6 +627,8 @@ class ClaudeUsageWidget(BaseWidget):
             # Popup (and its labels) was destroyed; references are stale until reopened.
             self._token_total_label = None
             self._token_graph = None
+            self._token_empty_label = None
+            self._token_graph_container = None
             self._period_buttons = {}
 
     def _sync_model_rows(self) -> None:

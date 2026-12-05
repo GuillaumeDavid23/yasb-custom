@@ -253,7 +253,8 @@
     "Hide": "Masquer",
     "Yes": "Oui",
     "No": "Non",
-    "OK": "OK"
+    "OK": "OK",
+    "No Claude Code activity for this period": "Aucune activité Claude Code sur cette période"
   },
   "regex": [
     [
