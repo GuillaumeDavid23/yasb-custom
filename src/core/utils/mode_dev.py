@@ -209,6 +209,52 @@ def _mesurer() -> None:
         logging.debug("Mesure impossible : %s", e)
 
 
+def _profiler(duree_s: float = 60.0, pas_s: float = 0.01) -> None:
+    """Profileur par échantillonnage (mode dev) : relève ce que fait le thread principal toutes
+    les 10 ms pendant une minute, puis journalise les fonctions les plus présentes. Les
+    échantillons où Qt attend des événements sont comptés à part (temps au repos)."""
+    import sys
+    import time
+    from collections import Counter
+
+    principal = threading.main_thread().ident
+
+    def tache() -> None:
+        pile_counts: Counter[str] = Counter()
+        feuilles: Counter[str] = Counter()
+        total = 0
+        fin = time.monotonic() + duree_s
+        while time.monotonic() < fin:
+            time.sleep(pas_s)
+            frame = sys._current_frames().get(principal)
+            if frame is None:
+                continue
+            total += 1
+            vus = set()
+            f = frame
+            premiere = True
+            while f is not None:
+                code = f.f_code
+                cle = f"{os.path.basename(code.co_filename)}:{code.co_name}"
+                if premiere:
+                    feuilles[cle] += 1
+                    premiere = False
+                if cle not in vus:
+                    pile_counts[cle] += 1
+                    vus.add(cle)
+                f = f.f_back
+        lignes = [f"Profil sur {total} échantillons du thread principal"]
+        lignes.append("  Fonctions en cours (feuille) :")
+        for cle, n in feuilles.most_common(12):
+            lignes.append(f"    {n * 100 / max(total, 1):5.1f} %  {cle}")
+        lignes.append("  Présentes dans la pile (cumulé) :")
+        for cle, n in pile_counts.most_common(25):
+            lignes.append(f"    {n * 100 / max(total, 1):5.1f} %  {cle}")
+        logging.info("\n".join(lignes))
+
+    threading.Thread(target=tache, daemon=True, name="ModeDevProfil").start()
+
+
 def demarrer() -> None:
     global _timer, _etat
     if IS_FROZEN or os.environ.get("YASB_DEV_RELOAD", "").strip().lower() not in ("1", "true", "oui", "yes"):
@@ -232,4 +278,6 @@ def demarrer() -> None:
         _timer_mesure.timeout.connect(_mesurer)
         _timer_mesure.start(30_000)
         _mesurer()
+    if os.environ.get("YASB_DEV_PROFIL", "").strip().lower() in ("1", "true", "oui", "yes"):
+        QTimer.singleShot(20_000, _profiler)
     logging.info("Mode dev actif : redémarrage automatique à chaque modification de %s", SCRIPT_PATH)
