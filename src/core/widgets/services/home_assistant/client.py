@@ -100,7 +100,9 @@ class HomeAssistant(QObject):
         for eid, e in sorted(etats.items()):
             dom = eid.split(".", 1)[0]
             attrs = e.get("attributes", {})
-            if dom in ("climate", "script", "scene") or (
+            if dom in ("climate", "script", "scene", "cover", "light", "switch", "lock", "alarm_control_panel", "fan") or (
+                dom == "binary_sensor" and attrs.get("device_class") in ("opening", "door", "window", "motion", "occupancy")
+            ) or (
                 dom == "sensor"
                 and (
                     attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum")
@@ -111,7 +113,7 @@ class HomeAssistant(QObject):
                 utiles.append(
                     f"  {eid} = {e.get('state')} {attrs.get('unit_of_measurement', '')} ({attrs.get('friendly_name', '')})"
                 )
-        logging.info("Home Assistant : %d entités, dont utiles :\n%s", len(etats), "\n".join(utiles[:200]))
+        logging.info("Home Assistant : %d entités, dont utiles :\n%s", len(etats), "\n".join(utiles[:400]))
 
     def appeler(self, domaine: str, service: str, donnees: dict) -> None:
         def tache() -> None:
