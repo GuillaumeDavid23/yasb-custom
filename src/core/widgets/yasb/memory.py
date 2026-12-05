@@ -145,6 +145,13 @@ class MemoryWidget(BaseWidget):
                 util_label.setProperty("class", "graph-title")
                 main_layout.insertWidget(graph_idx, util_label)
 
+        # Section maison : mémoire de WSL, plus gros consommateurs, actions pour libérer de la RAM
+        main_layout = popup.layout()
+        if isinstance(main_layout, QVBoxLayout):
+            from core.widgets.services.memoire.section import SectionMemoire
+
+            main_layout.addWidget(SectionMemoire(popup))
+
         popup.show()
 
     @staticmethod
