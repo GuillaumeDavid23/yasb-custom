@@ -1,0 +1,121 @@
+"""Accès à Home Assistant par son API REST, partagé par tous les widgets.
+
+Adresse et jeton lus dans ~/.config/yasb/.env : HA_URL et HA_TOKEN (jeton d'accès longue
+durée). Les états sont relus toutes les 30 s, ou toutes les 5 s quand une fenêtre est
+ouverte (rythme_rapide). Tout passe hors du thread de l'interface.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import ssl
+import threading
+import urllib.error
+import urllib.request
+from typing import Any
+
+import certifi
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+
+
+def configure() -> bool:
+    return bool(os.environ.get("HA_URL") and os.environ.get("HA_TOKEN"))
+
+
+def _requete(methode: str, chemin: str, donnees: dict | None = None, timeout: float = 8) -> Any:
+    base = os.environ.get("HA_URL", "").rstrip("/")
+    jeton = os.environ.get("HA_TOKEN", "")
+    corps = json.dumps(donnees).encode("utf-8") if donnees is not None else None
+    req = urllib.request.Request(
+        f"{base}{chemin}",
+        data=corps,
+        method=methode,
+        headers={"Authorization": f"Bearer {jeton}", "Content-Type": "application/json"},
+    )
+    contexte = ssl.create_default_context(cafile=certifi.where()) if base.startswith("https") else None
+    with urllib.request.urlopen(req, timeout=timeout, context=contexte) as r:
+        brut = r.read()
+    return json.loads(brut) if brut else None
+
+
+class HomeAssistant(QObject):
+    """Singleton : un seul relevé partagé, quel que soit le nombre de widgets."""
+
+    etats = pyqtSignal(dict)  # entity_id -> état complet
+    erreur = pyqtSignal(str)
+
+    _instance: HomeAssistant | None = None
+
+    @classmethod
+    def instance(cls) -> HomeAssistant:
+        if cls._instance is None:
+            cls._instance = HomeAssistant()
+        return cls._instance
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.dernier: dict[str, dict] = {}
+        self._verrou = threading.Lock()
+        self._rapides = 0
+        self._entites_journalisees = False
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.rafraichir)
+        self._timer.start(30_000)
+        QTimer.singleShot(0, self.rafraichir)
+
+    def rythme_rapide(self, actif: bool) -> None:
+        self._rapides = max(0, self._rapides + (1 if actif else -1))
+        self._timer.setInterval(5_000 if self._rapides else 30_000)
+        if actif:
+            self.rafraichir()
+
+    def rafraichir(self) -> None:
+        if not configure() or not self._verrou.acquire(blocking=False):
+            return
+
+        def tache() -> None:
+            try:
+                liste = _requete("GET", "/api/states")
+                etats = {e["entity_id"]: e for e in liste if isinstance(e, dict) and "entity_id" in e}
+                self.dernier = etats
+                if not self._entites_journalisees:
+                    self._entites_journalisees = True
+                    self._journaliser(etats)
+                self.etats.emit(etats)
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                logging.warning("Home Assistant injoignable : %s", e)
+                self.erreur.emit(str(e))
+            finally:
+                self._verrou.release()
+
+        threading.Thread(target=tache, daemon=True, name="HomeAssistant").start()
+
+    @staticmethod
+    def _journaliser(etats: dict[str, dict]) -> None:
+        """Une fois au démarrage : les entités utiles, pour régler la config sans deviner."""
+        utiles = []
+        for eid, e in sorted(etats.items()):
+            dom = eid.split(".", 1)[0]
+            attrs = e.get("attributes", {})
+            if dom in ("climate", "script", "scene") or (
+                dom == "sensor"
+                and (attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum"))
+            ):
+                utiles.append(
+                    f"  {eid} = {e.get('state')} {attrs.get('unit_of_measurement', '')} ({attrs.get('friendly_name', '')})"
+                )
+        logging.info("Home Assistant : %d entités, dont utiles :\n%s", len(etats), "\n".join(utiles[:200]))
+
+    def appeler(self, domaine: str, service: str, donnees: dict) -> None:
+        def tache() -> None:
+            try:
+                _requete("POST", f"/api/services/{domaine}/{service}", donnees)
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                logging.warning("Home Assistant : %s.%s a échoué : %s", domaine, service, e)
+                self.erreur.emit(str(e))
+            # relecture rapide pour afficher le nouvel état
+            threading.Timer(1.0, self.rafraichir).start()
+
+        threading.Thread(target=tache, daemon=True, name="HomeAssistantAppel").start()

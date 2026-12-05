@@ -17,7 +17,7 @@ from typing import override
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.utils.tooltip import set_tooltip
 from core.utils.utilities import PopupWidget, ToastNotifier
@@ -236,7 +236,7 @@ class ClaudeSessionsWidget(BaseWidget):
                 w.setParent(None)
                 w.deleteLater()
 
-        entete = QWidget()
+        entete = QFrame()
         entete.setProperty("class", "header")
         h = QHBoxLayout(entete)
         h.setContentsMargins(0, 0, 0, 0)
@@ -324,7 +324,7 @@ class ClaudeSessionsWidget(BaseWidget):
             self._menu.hide()
 
 
-class _LigneSession(QWidget):
+class _LigneSession(QFrame):
     """Ligne cliquable : un clic ouvre le dossier du projet dans l'Explorateur."""
 
     def __init__(self, session: Session, parent_widget: ClaudeSessionsWidget):
