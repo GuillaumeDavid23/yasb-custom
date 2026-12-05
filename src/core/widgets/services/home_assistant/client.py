@@ -113,7 +113,15 @@ class HomeAssistant(QObject):
                 utiles.append(
                     f"  {eid} = {e.get('state')} {attrs.get('unit_of_measurement', '')} ({attrs.get('friendly_name', '')})"
                 )
-        logging.info("Home Assistant : %d entités, dont utiles :\n%s", len(etats), "\n".join(utiles[:400]))
+        # Liste complète dans un fichier à part (le journal reste lisible)
+        try:
+            from settings import DEFAULT_CONFIG_DIRECTORY
+
+            with open(os.path.join(DEFAULT_CONFIG_DIRECTORY, "ha-entites.txt"), "w", encoding="utf-8") as f:
+                f.write("\n".join(utiles) + "\n")
+        except OSError:
+            pass
+        logging.info("Home Assistant : %d entités, %d utiles listées dans ha-entites.txt", len(etats), len(utiles))
 
     def appeler(self, domaine: str, service: str, donnees: dict) -> None:
         def tache() -> None:
