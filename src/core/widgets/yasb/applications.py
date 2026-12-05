@@ -1,16 +1,38 @@
+import json
 import logging
 import os
 import subprocess
 from typing import override
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QSize, Qt, pyqtProperty
-from PyQt6.QtGui import QEnterEvent, QMouseEvent, QPainter, QPixmap
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
+from PyQt6.QtCore import QEasingCurve, QMimeData, QPoint, QPointF, QPropertyAnimation, QSize, Qt, QTimer, pyqtProperty
+from PyQt6.QtGui import QCursor, QDrag, QDragEnterEvent, QDropEvent, QEnterEvent, QMouseEvent, QPainter, QPixmap
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QWidget
 
 from core.utils.tooltip import set_tooltip
 from core.utils.win32.system_function import function_map
 from core.validation.widgets.yasb.applications import ApplicationsWidgetConfig
 from core.widgets.base import BaseWidget
+from settings import DEFAULT_CONFIG_DIRECTORY
+
+_MIME = "application/x-yasb-dock"
+# Ordre et icônes retirées, par widget : modifiés depuis le dock lui-même (glisser, clic droit)
+_FICHIER_DOCK = os.path.join(DEFAULT_CONFIG_DIRECTORY, "dock.json")
+
+
+def _lire_preferences() -> dict:
+    try:
+        with open(_FICHIER_DOCK, encoding="utf-8") as f:
+            return json.load(f)
+    except OSError, ValueError:
+        return {}
+
+
+def _ecrire_preferences(prefs: dict) -> None:
+    try:
+        with open(_FICHIER_DOCK, "w", encoding="utf-8") as f:
+            json.dump(prefs, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        logging.warning("Dock : préférences non enregistrées : %s", e)
 
 
 class ApplicationsWidget(BaseWidget):
@@ -25,6 +47,9 @@ class ApplicationsWidget(BaseWidget):
         # Construct container
         self._init_container()
         self._update_label()
+        self.setAcceptDrops(True)
+        # widget_name est connu après la construction : préférences appliquées juste après
+        QTimer.singleShot(0, self._appliquer_preferences)
 
     def _update_label(self):
         for app_data in self.config.app_list:
@@ -38,6 +63,7 @@ class ApplicationsWidget(BaseWidget):
                 # Create the label
                 label = ClickableLabel(self)
                 label.setProperty("class", "label")
+                label.nom = app_data.name or app_data.launch
 
                 app_name = app_data.name
                 if app_name and self.config.tooltip:
@@ -68,13 +94,111 @@ class ApplicationsWidget(BaseWidget):
                 self._widget_container_layout.addWidget(label_container)
                 self._labels.append(label)
 
+    # ----- ordre et icônes retirées (dock.json) -----
+
+    def _cle(self) -> str:
+        return self.widget_name or "|".join(lab.nom for lab in self._labels)
+
+    def _appliquer_preferences(self) -> None:
+        prefs = _lire_preferences().get(self._cle(), {})
+        ordre = prefs.get("ordre", [])
+        retires = set(prefs.get("retires", []))
+        if ordre:
+            rang = {nom: i for i, nom in enumerate(ordre)}
+            self._labels.sort(key=lambda lab: rang.get(lab.nom, len(rang)))
+        self._replacer()
+        for lab in self._labels:
+            if lab.container is not None:
+                lab.container.setVisible(lab.nom not in retires)
+
+    def _enregistrer(self) -> None:
+        prefs = _lire_preferences()
+        entree = prefs.setdefault(self._cle(), {})
+        entree["ordre"] = [lab.nom for lab in self._labels]
+        entree["retires"] = [lab.nom for lab in self._labels if lab.container is not None and lab.container.isHidden()]
+        _ecrire_preferences(prefs)
+
+    def _replacer(self) -> None:
+        for lab in self._labels:
+            if lab.container is not None:
+                self._widget_container_layout.removeWidget(lab.container)
+        for lab in self._labels:
+            if lab.container is not None:
+                self._widget_container_layout.addWidget(lab.container)
+
+    def deplacer(self, label: ClickableLabel, index: int) -> None:
+        if label not in self._labels:
+            return
+        self._labels.remove(label)
+        self._labels.insert(max(0, min(index, len(self._labels))), label)
+        self._replacer()
+        self._enregistrer()
+
+    def retirer(self, label: ClickableLabel) -> None:
+        if label.container is not None:
+            label.container.setVisible(False)
+        self.survol(None)
+        self._enregistrer()
+
+    def tout_reafficher(self) -> None:
+        for lab in self._labels:
+            if lab.container is not None:
+                lab.container.setVisible(True)
+        self._enregistrer()
+
+    def nb_retires(self) -> int:
+        return sum(1 for lab in self._labels if lab.container is not None and lab.container.isHidden())
+
+    # ----- glisser-déposer -----
+
+    def _index_depot(self, x: int) -> int:
+        visibles = [lab for lab in self._labels if lab.container is not None and lab.container.isVisible()]
+        for lab in visibles:
+            centre = lab.mapTo(self, QPoint(lab.width() // 2, 0)).x()
+            if x < centre:
+                return self._labels.index(lab)
+        return len(self._labels)
+
+    @override
+    def dragEnterEvent(self, a0: QDragEnterEvent | None) -> None:
+        if a0 is not None and a0.mimeData() is not None and a0.mimeData().hasFormat(_MIME):
+            source = a0.source()
+            if isinstance(source, ClickableLabel) and source in self._labels:
+                a0.acceptProposedAction()
+                return
+        if a0 is not None:
+            a0.ignore()
+
+    @override
+    def dragMoveEvent(self, a0) -> None:
+        if a0 is not None and isinstance(a0.source(), ClickableLabel) and a0.source() in self._labels:
+            a0.acceptProposedAction()
+
+    @override
+    def dropEvent(self, a0: QDropEvent | None) -> None:
+        if a0 is None:
+            return
+        source = a0.source()
+        if not isinstance(source, ClickableLabel) or source not in self._labels:
+            a0.ignore()
+            return
+        cible = self._index_depot(int(a0.position().x()))
+        actuel = self._labels.index(source)
+        if cible > actuel:
+            cible -= 1
+        self.deplacer(source, cible)
+        a0.acceptProposedAction()
+
+    # ----- effet dock -----
+
     def survol(self, label: ClickableLabel | None) -> None:
         """Effet dock macOS : l'icône survolée grossit, ses voisines un peu, les autres reviennent."""
         zoom = self.config.hover_zoom
         if zoom <= 1.0:
             return
-        index = self._labels.index(label) if label in self._labels else -1
-        for i, lab in enumerate(self._labels):
+        visibles = [lab for lab in self._labels if lab.container is None or lab.container.isVisible()]
+        index = visibles.index(label) if label in visibles else -1
+        for i, lab in enumerate(visibles):
             distance = abs(i - index) if index >= 0 else 99
             echelle = zoom if distance == 0 else 1.0 + (zoom - 1.0) * 0.4 if distance == 1 else 1.0
             lab.animer_echelle(echelle)
@@ -100,8 +224,10 @@ class ClickableLabel(QLabel):
         super().__init__(parent)
         self.parent_widget = parent
         self.data: str | None = None
+        self.nom = ""
         self.container: QWidget | None = None
-        # Mode dock (hover_zoom > 1) : icône dessinée à la main, ancrée en bas, mise à l'échelle animée
+        self._appui: QPoint | None = None
+        # Mode dock (hover_zoom > 1) : icône dessinée à la main, centrée, mise à l'échelle animée
         self._source: QPixmap | None = None
         self._taille = 0
         self._echelle = 1.0
@@ -116,8 +242,8 @@ class ClickableLabel(QLabel):
             cote, cote, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
         )
         self._taille = taille
-        # Emplacement fixe : l'icône grossit vers le haut sans faire bouger le dock
-        self.setFixedSize(QSize(int(taille * (1 + (zoom - 1) * 0.55)) + 6, int(taille * zoom) + 8))
+        # Emplacement fixe : l'icône grossit autour de son centre sans faire bouger le dock
+        self.setFixedSize(QSize(int(taille * (1 + (zoom - 1) * 0.55)) + 6, int(taille * zoom) + 4))
         self._anim_echelle = QPropertyAnimation(self, b"echelle", self)
         self._anim_echelle.setDuration(140)
         self._anim_echelle.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -164,7 +290,7 @@ class ClickableLabel(QLabel):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         cote = self._taille * self._echelle
         x = (self.width() - cote) / 2
-        y = self.height() - cote - 4 - self._saut * self._taille * 0.35
+        y = (self.height() - cote) / 2 - self._saut * self._taille * 0.3
         p.drawPixmap(QPointF(x, y), self._pixmap_a(cote))
         p.end()
 
@@ -195,15 +321,69 @@ class ClickableLabel(QLabel):
     @override
     def mousePressEvent(self, ev: QMouseEvent | None) -> None:
         if ev is not None:
+            if ev.button() == Qt.MouseButton.LeftButton:
+                self._appui = ev.position().toPoint()
             ev.accept()
+
+    @override
+    def mouseMoveEvent(self, ev: QMouseEvent | None) -> None:
+        if ev is None or self._appui is None or not (ev.buttons() & Qt.MouseButton.LeftButton):
+            return
+        if (ev.position().toPoint() - self._appui).manhattanLength() < QApplication.startDragDistance():
+            return
+        self._appui = None
+        if self.parent_widget is not None:
+            self.parent_widget.survol(None)
+        mime = QMimeData()
+        mime.setData(_MIME, self.nom.encode("utf-8"))
+        glisser = QDrag(self)
+        glisser.setMimeData(mime)
+        if self._source is not None:
+            image = self._pixmap_a(self._taille * 1.1)
+            glisser.setPixmap(image)
+            glisser.setHotSpot(QPoint(image.width() // 2, image.height() // 2))
+        elif self.pixmap() is not None and not self.pixmap().isNull():
+            glisser.setPixmap(self.pixmap())
+        glisser.exec(Qt.DropAction.MoveAction)
 
     @override
     def mouseReleaseEvent(self, ev: QMouseEvent | None) -> None:
         if ev is None:
             return
-        if ev.button() == Qt.MouseButton.LeftButton and self.data and self.parent_widget:
+        appui, self._appui = self._appui, None
+        if ev.button() == Qt.MouseButton.LeftButton and appui is not None and self.data and self.parent_widget:
             if self._anim_saut is not None:
                 self._anim_saut.stop()
                 self._anim_saut.start()
             self.parent_widget.execute_code(self.data)
+        elif ev.button() == Qt.MouseButton.RightButton:
+            self._menu()
         ev.accept()
+
+    @override
+    def contextMenuEvent(self, ev) -> None:
+        # le menu du dock remplace celui de la barre
+        if ev is not None:
+            ev.accept()
+
+    def _menu(self) -> None:
+        dock = self.parent_widget
+        if dock is None:
+            return
+        menu = QMenu(self)
+        menu.setProperty("class", "context-menu")
+        titre = menu.addAction(self.nom)
+        titre.setEnabled(False)
+        menu.addSeparator()
+        if self.data:
+            menu.addAction("Ouvrir", lambda: dock.execute_code(self.data or ""))
+        i = dock._labels.index(self) if self in dock._labels else -1
+        if i > 0:
+            menu.addAction("Déplacer à gauche", lambda: dock.deplacer(self, i - 1))
+        if 0 <= i < len(dock._labels) - 1:
+            menu.addAction("Déplacer à droite", lambda: dock.deplacer(self, i + 1))
+        menu.addSeparator()
+        menu.addAction("Retirer du dock", lambda: dock.retirer(self))
+        if dock.nb_retires():
+            menu.addAction(f"Réafficher les icônes retirées ({dock.nb_retires()})", dock.tout_reafficher)
+        menu.exec(QCursor.pos())

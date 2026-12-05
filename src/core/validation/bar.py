@@ -29,6 +29,8 @@ class BarWindowFlags(CustomBaseModel):
     windows_app_bar: bool = False
     hide_on_fullscreen: bool = False
     hide_on_maximized: bool = False
+    # Façon dock macOS : se cache dès qu'une fenêtre passe dessous, réapparaît au survol
+    hide_on_overlap: bool = False
     auto_hide: bool = False
 
 

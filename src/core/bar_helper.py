@@ -671,6 +671,28 @@ class AppBarManager(QAbstractNativeEventFilter):
                 self._bar_intended_state[hwnd] = True
 
 
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+_CLASSES_IGNOREES = {"RainmeterMeterWindow", "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def _chevauche(hwnd: int, zone: tuple[int, int, int, int]) -> bool:
+    """Vraie fenêtre d'une autre appli dont le rectangle passe sous le dock."""
+    pid = ctypes.c_ulong(0)
+    ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return False
+    r = _RECT()
+    if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return False
+    if r.right - r.left < 120 or r.bottom - r.top < 80:
+        return False  # bulles, menus, petites fenêtres d'outils
+    gauche, haut, droite, bas = zone
+    return r.left < droite and r.right > gauche and r.top < bas and r.bottom > haut
+
+
 def _est_masquee(hwnd: int) -> bool:
     """Fenêtre « cloaked » : sur un autre bureau virtuel, appli UWP suspendue, etc. Elle
     reste « visible » pour EnumWindows mais n'est pas à l'écran : elle ne doit pas cacher
@@ -711,6 +733,7 @@ class MaximizedWindowWatcher(QObject):
                 return
 
             has_maximized = False
+            zone = self._zone_dock()
 
             def enum_callback(hwnd: int, _: object) -> bool:
                 nonlocal has_maximized
@@ -734,6 +757,9 @@ class MaximizedWindowWatcher(QObject):
                     if is_window_maximized(hwnd):
                         has_maximized = True
                         return False
+                    if zone is not None and cls_name not in _CLASSES_IGNOREES and _chevauche(hwnd, zone):
+                        has_maximized = True
+                        return False
                 except Exception:
                     pass
                 return True
@@ -747,6 +773,16 @@ class MaximizedWindowWatcher(QObject):
 
         except Exception:
             logging.exception("Failed to check maximized windows")
+
+    def _zone_dock(self) -> tuple[int, int, int, int] | None:
+        """Rectangle du dock à l'écran (pixels physiques), mémorisé quand il est affiché."""
+        if not self.bar_widget.window_flags.get("hide_on_overlap"):
+            return None
+        if not self._is_autohide_active and self.bar_widget.isVisible():
+            r = _RECT()
+            if ctypes.windll.user32.GetWindowRect(int(self.bar_widget.winId()), ctypes.byref(r)):
+                self._zone = (r.left, r.top, r.right, r.bottom)
+        return getattr(self, "_zone", None)
 
     def _enable_autohide(self):
         """Enable autohide because a maximized window was detected."""

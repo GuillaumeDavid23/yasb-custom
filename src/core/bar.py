@@ -138,7 +138,9 @@ class Bar(QWidget):
             self.autohide_manager = AutoHideManager(self, self)
             self.autohide_manager.setup_autohide()
 
-        if self.window_flags["hide_on_maximized"] and not self.window_flags["windows_app_bar"]:
+        if (
+            self.window_flags["hide_on_maximized"] or self.window_flags.get("hide_on_overlap")
+        ) and not self.window_flags["windows_app_bar"]:
             self._maximized_watcher = MaximizedWindowWatcher(self, self)
 
         if self.config.blur_effect.enabled:
