@@ -83,7 +83,7 @@ def _premier(motifs: list[str]) -> str:
 
 
 class _Messager(QObject):
-    liste = pyqtSignal(list)
+    liste = pyqtSignal(list, str)
 
 
 class ProjetsWidget(BaseWidget):
@@ -100,6 +100,8 @@ class ProjetsWidget(BaseWidget):
         self._messager = _Messager()
         self._messager.liste.connect(self._sur_liste)
         self._verrou = threading.Lock()
+        self._erreur = ""
+        self._essais = 0
         self._vscode = _premier(
             [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe", r"%ProgramFiles%\Microsoft VS Code\Code.exe"]
         )
@@ -139,7 +141,7 @@ class ProjetsWidget(BaseWidget):
     def _unc(self, chemin_linux: str) -> str:
         return "\\\\wsl.localhost\\" + self._distro() + chemin_linux.replace("/", "\\")
 
-    def _scanner(self) -> list[Projet]:
+    def _scanner(self) -> tuple[list[Projet], str]:
         racine_l = self._dossier_linux()
         racine = self._unc(racine_l)
         sortie: list[Projet] = []
@@ -147,7 +149,7 @@ class ProjetsWidget(BaseWidget):
             entrees = [e for e in os.scandir(racine) if e.is_dir() and not e.name.startswith(".")]
         except OSError as e:
             logging.warning("Projets : %s illisible : %s", racine, e)
-            return []
+            return [], str(e)
         for e in entrees:
             branche = ""
             modifie = 0.0
@@ -165,7 +167,7 @@ class ProjetsWidget(BaseWidget):
                     modifie = 0.0
             sortie.append(Projet(e.name, f"{racine_l}/{e.name}", e.path, branche, modifie))
         sortie.sort(key=lambda p: -p.modifie)
-        return sortie
+        return sortie, ""
 
     def _lancer_scan(self) -> None:
         if not self._verrou.acquire(blocking=False):
@@ -173,19 +175,38 @@ class ProjetsWidget(BaseWidget):
 
         def tache() -> None:
             try:
-                res = self._scanner()
+                res, erreur = self._scanner()
             finally:
                 self._verrou.release()
             try:
-                self._messager.liste.emit(res)
+                self._messager.liste.emit(res, erreur)
             except RuntimeError:
                 pass
 
         threading.Thread(target=tache, daemon=True, name="Projets").start()
 
-    def _sur_liste(self, projets: list) -> None:
-        self._projets = projets
+    def _sur_liste(self, projets: list, erreur: str) -> None:
+        # WSL arrêté : le premier accès au partage \\wsl.localhost le réveille mais échoue
+        # souvent le temps qu'il démarre. On retente quelques fois avant d'afficher l'erreur,
+        # et on garde la dernière liste connue pour ne pas vider la fenêtre.
+        if erreur:
+            if self._essais < 4 and self._menu_ouvert():
+                self._essais += 1
+                QTimer.singleShot(2500, self._lancer_scan)
+                if not self._projets:
+                    return
+            self._erreur = erreur
+        else:
+            self._erreur = ""
+            self._essais = 0
+            self._projets = projets
         self._remplir()
+
+    def _reessayer(self) -> None:
+        self._erreur = ""
+        self._essais = 0
+        self._remplir()
+        self._lancer_scan()
 
     # ----- fenêtre -----
 
@@ -254,6 +275,8 @@ class ProjetsWidget(BaseWidget):
         )
         self._menu.show()
         QTimer.singleShot(50, lambda: self._recherche.setFocus() if self._recherche is not None else None)
+        self._erreur = ""
+        self._essais = 0
         self._lancer_scan()
 
     def _filtres(self) -> list[Projet]:
@@ -277,10 +300,28 @@ class ProjetsWidget(BaseWidget):
             return
         projets = self._filtres()
         if hasattr(self, "_compte"):
-            self._compte.setText(f"{len(self._projets)} projets" if self._projets else "Lecture…")
-        if not self._projets:
-            vide = QLabel("Lecture du dossier des projets…")
+            if self._projets:
+                self._compte.setText(f"{len(self._projets)} projets")
+            else:
+                self._compte.setText("WSL injoignable" if self._erreur else "Lecture…")
+        if self._erreur and not self._projets:
+            vide = QLabel(
+                "Le dossier des projets est injoignable.\nWSL est peut-être arrêté ou encore en train de démarrer."
+            )
+            vide.setProperty("class", "empty error")
+            vide.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vide.setWordWrap(True)
+            self._liste.addWidget(vide)
+            reessayer = QPushButton("Réessayer")
+            reessayer.setProperty("class", "retry")
+            reessayer.setCursor(Qt.CursorShape.PointingHandCursor)
+            reessayer.clicked.connect(self._reessayer)
+            self._liste.addWidget(reessayer, 0, Qt.AlignmentFlag.AlignHCenter)
+        elif not self._projets:
+            vide = QLabel("Lecture du dossier des projets…\nLe premier accès réveille WSL, quelques secondes.")
             vide.setProperty("class", "empty")
+            vide.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vide.setWordWrap(True)
             self._liste.addWidget(vide)
         elif not projets:
             vide = QLabel("Aucun projet ne correspond.")
@@ -363,7 +404,8 @@ class ProjetsWidget(BaseWidget):
                     "--",
                     "bash",
                     "-lic",
-                    "claude; exec bash",
+                    # Pas de « ; » : wt.exe le prend pour un séparateur de commandes.
+                    "claude && exec bash || exec bash",
                 ]
                 try:
                     subprocess.Popen(
