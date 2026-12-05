@@ -8,6 +8,8 @@ Les relevés se font hors du thread de l'interface, toutes les 5 s tant que la f
 from __future__ import annotations
 
 import logging
+import os
+import re
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -35,8 +37,21 @@ class Releve:
     top: list[tuple[str, int]] = field(default_factory=list)
 
 
-def _wsl(*args: str, timeout: float = 15) -> subprocess.CompletedProcess:
-    return subprocess.run(["wsl.exe", *args], capture_output=True, timeout=timeout, creationflags=_PAS_DE_FENETRE)
+_DISTRO_CLAUDE = re.compile(r"^\\\\wsl(?:\.localhost|\$)\\([^\\]+)\\", re.IGNORECASE)
+
+
+def _distro() -> list[str]:
+    """Distribution de travail : celle de CLAUDE_CONFIG_DIR (\\\\wsl.localhost\\Ubuntu\\...) si
+    elle y figure, sinon la distribution par défaut (qui peut être celle de Docker)."""
+    m = _DISTRO_CLAUDE.match(os.environ.get("CLAUDE_CONFIG_DIR", ""))
+    return ["-d", m.group(1)] if m else []
+
+
+def _wsl(*args: str, timeout: float = 15, distro: bool = True) -> subprocess.CompletedProcess:
+    cible = _distro() if distro else []
+    return subprocess.run(
+        ["wsl.exe", *cible, *args], capture_output=True, timeout=timeout, creationflags=_PAS_DE_FENETRE
+    )
 
 
 def relever() -> Releve:
@@ -108,7 +123,7 @@ class SectionMemoire(QFrame):
         v.addWidget(self._etat_wsl)
 
         boutons = QHBoxLayout()
-        boutons.setContentsMargins(0, 0, 0, 0)
+        boutons.setContentsMargins(0, 10, 0, 0)
         boutons.setSpacing(8)
         self._btn_cache = QPushButton("Vider le cache de WSL")
         self._btn_cache.setProperty("class", "action primary")
@@ -213,7 +228,7 @@ class SectionMemoire(QFrame):
 
     # ----- actions -----
 
-    def _lancer(self, libelle: str, commande: list[str], fin: str) -> None:
+    def _lancer(self, libelle: str, commande: list[str], fin: str, distro: bool = True) -> None:
         self._btn_cache.setEnabled(False)
         self._btn_arret.setEnabled(False)
         self._message.setText(libelle)
@@ -221,7 +236,7 @@ class SectionMemoire(QFrame):
 
         def tache() -> None:
             try:
-                res = _wsl(*commande, timeout=60)
+                res = _wsl(*commande, timeout=60, distro=distro)
                 texte = fin if res.returncode == 0 else f"Échec : {res.stderr.decode('utf-8', 'replace').strip()[:120]}"
             except (OSError, subprocess.SubprocessError) as e:
                 texte = f"Échec : {e}"
@@ -251,7 +266,9 @@ class SectionMemoire(QFrame):
             return
         self._confirmation_arret = False
         self._btn_arret.setText("Arrêter WSL")
-        self._lancer("Arrêt de WSL…", ["--shutdown"], "WSL est arrêté, sa mémoire est rendue à Windows.")
+        self._lancer(
+            "Arrêt de WSL…", ["--shutdown"], distro=False, fin="WSL est arrêté, sa mémoire est rendue à Windows."
+        )
 
     def _annuler_confirmation(self) -> None:
         try:
