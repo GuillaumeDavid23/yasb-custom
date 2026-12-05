@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.utils.traduction import traduire
 from core.config import HOME_CONFIGURATION_DIR
 from core.utils.tooltip import set_tooltip, show_tooltip_now
 from core.utils.utilities import PopupWidget, refresh_widget_style
@@ -1131,7 +1132,7 @@ class ClockWidget(BaseWidget):
 
         for btn in buttons:
             button_layout.addWidget(btn)
-            if btn.text() == "Delete":
+            if btn.text() in ("Delete", traduire("Delete")):
                 button_layout.addStretch(1)
 
         return footer_frame

@@ -1,0 +1,86 @@
+name: Version française (installateur)
+
+# Compile YASB avec la traduction française et publie l'installateur .msi
+# dans une « Release » du fork, téléchargeable directement.
+
+on:
+  push:
+    branches:
+      - fr-2.0.9
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHON_VERSION: '3.14'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    name: Installateur Windows (x64)
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+
+      - name: Environnement virtuel
+        run: python -m venv venv
+        shell: pwsh
+
+      - name: Canal de publication « fr » (pas de mise à jour officielle par-dessus)
+        run: |
+          $settingsPath = 'src/settings.py'
+          $content = Get-Content $settingsPath -Raw
+          $content = $content -replace 'RELEASE_CHANNEL = "[^"]*"', 'RELEASE_CHANNEL = "fr"'
+          Set-Content -Path $settingsPath -Value $content -NoNewline
+        shell: pwsh
+
+      - name: Dépendances
+        run: |
+          .\venv\Scripts\Activate
+          python -m pip install --upgrade pip
+          pip install --force --no-cache .[packaging]
+        shell: pwsh
+
+      - name: Compilation de l'installateur
+        run: |
+          .\venv\Scripts\Activate
+          cd src
+          python build.py build
+          python build.py bdist_msi
+        shell: pwsh
+
+      - name: Vérifier que la traduction est embarquée
+        run: |
+          $fr = Get-ChildItem -Path src/build -Recurse -Filter fr.json | Select-Object -First 1
+          if (-not $fr) { throw 'translations/fr.json absent de la compilation' }
+          Write-Host "Traduction embarquée : $($fr.FullName)"
+        shell: pwsh
+
+      - name: Conserver l'installateur
+        uses: actions/upload-artifact@v7
+        with:
+          name: yasb-fr-x64
+          path: src/dist/out/*.msi
+          retention-days: 30
+
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fr-${{ github.run_number }}
+          name: YASB 2.0.9 en français (build ${{ github.run_number }})
+          body: |
+            YASB 2.0.9 avec l'interface traduite en français.
+            Installateur non signé : Windows affichera un avertissement SmartScreen
+            (Informations complémentaires > Exécuter quand même).
+            Activer la traduction : `language: fr` en tête de config.yaml.
+          files: src/dist/out/*.msi
+          make_latest: true

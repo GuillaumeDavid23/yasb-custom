@@ -15,6 +15,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import QCursor, QGuiApplication
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
+from core.utils.traduction import traduire
 from core.bar_helper import GlobalState
 from core.utils.win32.backdrop import enable_blur
 
@@ -470,6 +471,7 @@ def set_tooltip(widget: QWidget, text: str, delay: int = 400, position: str | No
         delay: Tooltip delay in ms, tooltip will show after this delay, default is 400ms.
         position: Optional position preference - 'top' or 'bottom'. If None, auto-positions based on available space.
     """
+    text = traduire(text)
     if not text:
         return
 

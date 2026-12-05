@@ -34,6 +34,7 @@ class YasbConfig(CustomBaseModel):
     watch_stylesheet: bool = True
     debug: bool = False
     update_check: bool = True
+    language: str | None = None  # ex. "fr" : traduit l'interface (voir core/utils/traduction.py)
     show_systray: bool = True
     system_colors: bool = False
     tooltip: TooltipOptions = TooltipOptions()

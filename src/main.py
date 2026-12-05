@@ -15,6 +15,7 @@ from core.log import enable_debug_logging, init_logger
 from core.tray import SystemTrayManager
 from core.ui.views.welcome import run_setup_wizard
 from core.utils.controller import start_cli_server
+from core.utils.traduction import installer as installer_traduction
 from core.utils.single_instance import single_instance_lock
 from core.utils.system_colors import SystemColorsService
 from core.utils.update_service import get_update_service, start_update_checker
@@ -66,6 +67,9 @@ async def main_async(app: YASBApplication):
 
     # Initialize configuration early after the single instance check
     config, stylesheet = get_config_and_stylesheet()
+
+    # Traduction de l'interface (clé « language » de config.yaml)
+    installer_traduction(config.language)
 
     if config.debug:
         enable_debug_logging()
