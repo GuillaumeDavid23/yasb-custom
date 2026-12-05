@@ -1,5 +1,5 @@
-"""Projets WSL dans la barre : recherche instantanée, branche git, favoris, et ouverture
-dans Claude Code, VS Code, PhpStorm ou l'Explorateur.
+"""Projets WSL dans la barre : recherche instantanée, branche git, favoris, ouverture
+dans Claude Code, VS Code, PhpStorm ou l'Explorateur, et chrono de facturation.
 
 Remplace les dizaines de profils « Projet (Claude) » de Windows Terminal. Le dossier des
 projets n'est lu qu'à l'ouverture de la fenêtre (WSL n'est pas réveillé pour rien).
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -30,9 +31,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.utils.tooltip import set_tooltip
 from core.utils.utilities import PopupWidget
 from core.validation.widgets.yasb.projets import ProjetsConfig
 from core.widgets.base import BaseWidget
+from core.widgets.services.chrono.chrono import Chrono, duree
 from settings import DEFAULT_CONFIG_DIRECTORY
 
 _PAS_DE_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -100,6 +103,8 @@ class ProjetsWidget(BaseWidget):
         self._messager = _Messager()
         self._messager.liste.connect(self._sur_liste)
         self._verrou = threading.Lock()
+        self._bouton_copier: QPushButton | None = None
+        self._bloc: QVBoxLayout | None = None
         self._erreur = ""
         self._essais = 0
         self._vscode = _premier(
@@ -114,10 +119,101 @@ class ProjetsWidget(BaseWidget):
         )
         self._init_container()
         self.build_widget_label(config.label, None)
+        self._chrono = Chrono.instance()
+        self._etiquette_chrono = QLabel("")
+        self._etiquette_chrono.setProperty("class", "chrono")
+        self._etiquette_chrono.hide()
+        self._widget_container_layout.addWidget(self._etiquette_chrono)
+        if config.chrono:
+            self._minuteur = QTimer(self)
+            self._minuteur.timeout.connect(self._tic)
+            self._minuteur.start(20_000)
+            self._tic()
         self.register_callback("toggle_menu", self._basculer)
+        self.register_callback("arreter_chrono", self._arreter_chrono)
         self.callback_left = config.callbacks.on_left
         self.callback_right = config.callbacks.on_right
         self.callback_middle = config.callbacks.on_middle
+
+    # ----- chrono -----
+
+    def _tic(self) -> None:
+        self._chrono.battement()
+        ec = self._chrono.en_cours
+        try:
+            self._etiquette_chrono.setVisible(ec is not None)
+            if ec is not None:
+                self._etiquette_chrono.setText(f"\u25cf {ec['projet']} {duree(self._chrono.ecoule())}")
+                set_tooltip(
+                    self._etiquette_chrono,
+                    f"Chrono en cours sur {ec['projet']}\nAujourd'hui : "
+                    f"{duree(sum(self._chrono.totaux(Chrono.debut_jour()).values()))}\nClic milieu : arrêter",
+                )
+        except RuntimeError:
+            pass
+
+    def _demarrer_chrono(self, nom: str) -> None:
+        if self._chrono.en_cours is not None and self._chrono.en_cours["projet"] == nom:
+            self._chrono.arreter()
+        else:
+            self._chrono.demarrer(nom)
+        self._tic()
+        self._remplir()
+
+    def _arreter_chrono(self) -> None:
+        self._chrono.arreter()
+        self._tic()
+        self._remplir()
+
+    def _copier_recap(self) -> None:
+        texte = (
+            self._chrono.recap(Chrono.debut_jour(), "Aujourd'hui")
+            + "\n\n"
+            + self._chrono.recap(Chrono.debut_semaine(), "Cette semaine")
+        )
+        QGuiApplication.clipboard().setText(texte)
+        if self._bouton_copier is not None:
+            try:
+                self._bouton_copier.setText("Copié")
+                QTimer.singleShot(1500, lambda: self._remplir())
+            except RuntimeError:
+                pass
+
+    def _bloc_chrono(self) -> QFrame | None:
+        jour = self._chrono.totaux(Chrono.debut_jour())
+        ec = self._chrono.en_cours
+        if not jour and ec is None:
+            return None
+        bloc = QFrame()
+        bloc.setProperty("class", "chrono-recap")
+        h = QHBoxLayout(bloc)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        textes = QVBoxLayout()
+        textes.setSpacing(1)
+        if ec is not None:
+            haut = QLabel(f"\u25cf  {ec['projet']}   {duree(self._chrono.ecoule())}")
+            haut.setProperty("class", "chrono-actif")
+            textes.addWidget(haut)
+        semaine = sum(self._chrono.totaux(Chrono.debut_semaine()).values())
+        bas = QLabel(f"Aujourd'hui {duree(sum(jour.values()))}   ·   Semaine {duree(semaine)}")
+        bas.setProperty("class", "chrono-total")
+        set_tooltip(bas, "\n".join(f"{p} : {duree(t)}" for p, t in jour.items()) or "Rien aujourd'hui")
+        textes.addWidget(bas)
+        h.addLayout(textes, 1)
+        self._bouton_copier = QPushButton("Copier")
+        self._bouton_copier.setProperty("class", "open copy")
+        self._bouton_copier.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bouton_copier.setToolTip("Copier le récapitulatif du jour et de la semaine")
+        self._bouton_copier.clicked.connect(self._copier_recap)
+        h.addWidget(self._bouton_copier)
+        if ec is not None:
+            stop = QPushButton("Arrêter")
+            stop.setProperty("class", "open stop")
+            stop.setCursor(Qt.CursorShape.PointingHandCursor)
+            stop.clicked.connect(self._arreter_chrono)
+            h.addWidget(stop)
+        return bloc
 
     # ----- emplacement des projets -----
 
@@ -241,6 +337,12 @@ class ProjetsWidget(BaseWidget):
         h.addWidget(self._compte)
         racine.addWidget(entete)
 
+        zone_chrono = QWidget()
+        self._bloc = QVBoxLayout(zone_chrono)
+        self._bloc.setContentsMargins(0, 0, 0, 0)
+        self._bloc.setSpacing(0)
+        racine.addWidget(zone_chrono)
+
         zone_recherche = QFrame()
         zone_recherche.setProperty("class", "search")
         zr = QHBoxLayout(zone_recherche)
@@ -298,6 +400,20 @@ class ProjetsWidget(BaseWidget):
                     w.deleteLater()
         except RuntimeError:
             return
+        if self._bloc is not None and self.config.chrono:
+            try:
+                while self._bloc.count():
+                    item = self._bloc.takeAt(0)
+                    w = item.widget() if item is not None else None
+                    if w is not None:
+                        w.setParent(None)
+                        w.deleteLater()
+                self._bouton_copier = None
+                bloc = self._bloc_chrono()
+                if bloc is not None:
+                    self._bloc.addWidget(bloc)
+            except RuntimeError:
+                pass
         projets = self._filtres()
         if hasattr(self, "_compte"):
             if self._projets:
@@ -355,6 +471,10 @@ class ProjetsWidget(BaseWidget):
             details.append(f"  {p.branche}")
         if p.modifie:
             details.append(_il_y_a(p.modifie))
+        if self.config.chrono:
+            jour = self._chrono.totaux(Chrono.debut_jour()).get(p.nom, 0.0)
+            if jour >= 60:
+                details.append(f"aujourd'hui {duree(jour)}")
         info = QLabel("   ·   ".join(details))
         info.setProperty("class", "project-info")
         texte.addWidget(info)
@@ -371,6 +491,14 @@ class ProjetsWidget(BaseWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(partial(self._ouvrir, p, action))
             h.addWidget(b)
+        if self.config.chrono:
+            actif = self._chrono.en_cours is not None and self._chrono.en_cours["projet"] == p.nom
+            chrono = QPushButton("\ue71a" if actif else "\ue768")
+            chrono.setProperty("class", "open chrono on" if actif else "open chrono")
+            chrono.setCursor(Qt.CursorShape.PointingHandCursor)
+            chrono.setToolTip("Arrêter le chrono" if actif else "Démarrer le chrono sur ce projet")
+            chrono.clicked.connect(partial(self._demarrer_chrono, p.nom))
+            h.addWidget(chrono)
         dossier = QPushButton("")
         dossier.setProperty("class", "open folder")
         dossier.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -423,6 +551,10 @@ class ProjetsWidget(BaseWidget):
                 os.startfile(p.chemin_windows)  # type: ignore[attr-defined]
         except OSError as e:
             logging.warning("Projets : ouverture impossible (%s, %s) : %s", p.nom, action, e)
+        else:
+            if self.config.chrono and self.config.chrono_auto and action != "dossier" and not self._chrono.en_cours:
+                self._chrono.demarrer(p.nom)
+                self._tic()
         if self._menu is not None:
             try:
                 self._menu.hide()

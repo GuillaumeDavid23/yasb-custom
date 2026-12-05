@@ -14,7 +14,7 @@ class ProjetsMenuConfig(CustomBaseModel):
 
 class ProjetsCallbacksConfig(CallbacksConfig):
     on_left: str = "toggle_menu"
-    on_middle: str = "do_nothing"
+    on_middle: str = "arreter_chrono"
     on_right: str = "do_nothing"
 
 
@@ -29,5 +29,7 @@ class ProjetsConfig(CustomBaseModel):
     vscode: bool = True
     phpstorm: bool = True
     max_height: int = 560
+    chrono: bool = True  # chrono de facturation par projet
+    chrono_auto: bool = True  # ouvrir un projet (Claude, VS Code, PhpStorm) démarre son chrono si aucun ne tourne
     menu: ProjetsMenuConfig = ProjetsMenuConfig()
     callbacks: ProjetsCallbacksConfig = ProjetsCallbacksConfig()
