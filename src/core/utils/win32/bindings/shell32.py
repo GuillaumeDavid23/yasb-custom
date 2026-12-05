@@ -25,7 +25,12 @@ from ctypes.wintypes import BOOL, DWORD, HANDLE, HBITMAP, HWND, LPCWSTR, LPVOID,
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import comtypes  # pyright: ignore[reportMissingTypeStubs]
-from comtypes import COMMETHOD, GUID, STDMETHOD, COMError  # pyright: ignore[reportUnknownVariableType, reportMissingTypeStubs]
+from comtypes import (  # pyright: ignore[reportUnknownVariableType, reportMissingTypeStubs]
+    COMMETHOD,
+    GUID,
+    STDMETHOD,
+    COMError,
+)
 from comtypes.persist import IPersistFile  # pyright: ignore[reportMissingTypeStubs]
 from comtypes.shelllink import IShellLinkW  # pyright: ignore[reportMissingTypeStubs]
 

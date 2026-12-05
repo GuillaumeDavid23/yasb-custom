@@ -113,12 +113,21 @@ class ClaudeSessionsWidget(BaseWidget):
         self._etats_precedents = {s.id: s.etat for s in sessions}
         self._premier_scan = False
         self._mettre_a_jour_libelle()
+        self._adapter_rythme()
         if self._menu is not None:
             try:
                 if self._menu.isVisible():
                     self._remplir_menu()
             except RuntimeError:
                 self._menu = None
+
+    def _adapter_rythme(self) -> None:
+        """Lecture rapide seulement quand une session vit ; sinon toutes les 30 s (moins de
+        réveils de WSL et de lectures réseau sur \\\\wsl.localhost)."""
+        actif = any(s.etat in (TRAVAILLE, AUTORISATION) for s in self._sessions)
+        intervalle = self.config.update_interval * 1000 if actif else max(30_000, self.config.update_interval * 1000)
+        if self.timer.interval() != intervalle:
+            self.timer.setInterval(intervalle)
 
     def _notifier(self, sessions: list[Session]) -> None:
         for s in sessions:

@@ -88,17 +88,56 @@ def _captures() -> None:
     logging.info("Mode dev : %d captures enregistrées dans %s", len(lignes), dossier)
 
 
+_modifies: set[str] = set()
+_verrou_modifies = threading.Lock()
+_observateur = None
+
+
+def _surveiller() -> bool:
+    """Surveillance par événements du système de fichiers : rien ne tourne tant que rien ne change."""
+    global _observateur
+    try:
+        from watchdog.events import FileSystemEventHandler
+        from watchdog.observers import Observer
+    except ImportError:
+        return False
+
+    class _Gestionnaire(FileSystemEventHandler):
+        def on_any_event(self, event) -> None:
+            chemin = str(getattr(event, "dest_path", "") or event.src_path)
+            if event.is_directory or not chemin.endswith(_EXTENSIONS):
+                return
+            if any(part in _IGNORES for part in chemin.replace("\\", "/").split("/")):
+                return
+            with _verrou_modifies:
+                _modifies.add(chemin)
+
+    _observateur = Observer()
+    _observateur.schedule(_Gestionnaire(), SCRIPT_PATH, recursive=True)
+    _observateur.daemon = True
+    _observateur.start()
+    return True
+
+
 def _verifier() -> None:
     global _etat
-    try:
-        _captures()
-    except Exception as e:
-        logging.warning("Mode dev : captures impossibles : %s", e)
-    nouvel = _instantane()
-    modifies = [c for c, t in nouvel.items() if _etat.get(c) != t]
-    if not modifies:
-        return
-    _etat = nouvel
+    if os.path.exists(os.path.join(_dossier_captures(), "demande")):
+        try:
+            _captures()
+        except Exception as e:
+            logging.warning("Mode dev : captures impossibles : %s", e)
+    if _observateur is not None:
+        with _verrou_modifies:
+            modifies = sorted(c for c in _modifies if os.path.exists(c))
+            _modifies.clear()
+        if not modifies:
+            return
+    else:
+        nouvel = _instantane()
+        modifies = [c for c, t in nouvel.items() if _etat.get(c) != t]
+        if not modifies:
+            return
+        _etat = nouvel
     if all(_compile(c) for c in modifies):
         from core.utils.controller import reload_application
 
@@ -176,7 +215,8 @@ def demarrer() -> None:
         return
     from PyQt6.QtCore import QTimer
 
-    _etat = _instantane()
+    if not _surveiller():
+        _etat = _instantane()
     _timer = QTimer()
     _timer.timeout.connect(_verifier)
     _timer.start(_INTERVALLE_MS)

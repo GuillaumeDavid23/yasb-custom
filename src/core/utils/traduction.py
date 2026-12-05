@@ -90,6 +90,7 @@ def _charger(fichier: Path) -> None:
             logging.warning("Règle de traduction ignorée %r : %s", paire, e)
 
 
+_A_DES_LETTRES = re.compile(r"[A-Za-z]")
 _SEPARATEURS = re.compile(r"(\s*\u2022\s*|\n|\s+\u00b7\s+)")
 
 
@@ -97,6 +98,8 @@ _SEPARATEURS = re.compile(r"(\s*\u2022\s*|\n|\s+\u00b7\s+)")
 def traduire(texte: str) -> str:
     """Traduit un texte d'interface. Renvoie le texte d'origine s'il est inconnu."""
     if not _actif or not texte or not isinstance(texte, str):
+        return texte
+    if not _A_DES_LETTRES.search(texte):
         return texte
     t = _exact.get(texte)
     if t is not None:

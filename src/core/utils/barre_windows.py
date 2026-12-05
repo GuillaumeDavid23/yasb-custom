@@ -16,29 +16,27 @@ import os
 _CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
 _SW_HIDE = 0
 _SW_SHOWNA = 8
-_INTERVALLE_MS = 1500
+_INTERVALLE_MS = 2000
 
 _timer = None
 
 
 def _fenetres_barre() -> list[int]:
-    """Fenêtres de barre des tâches de l'Explorateur (pas la fausse barre du hook systray de YASB)."""
+    """Fenêtres de barre des tâches de l'Explorateur (pas la fausse barre du hook systray de YASB).
+    FindWindowEx ne parcourt que les fenêtres de cette classe : bien moins coûteux qu'EnumWindows."""
     user32 = ctypes.windll.user32
     moi = os.getpid()
     trouvees: list[int] = []
-
-    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
-    def visiter(hwnd, _):
-        nom = ctypes.create_unicode_buffer(64)
-        user32.GetClassNameW(hwnd, nom, 64)
-        if nom.value in _CLASSES:
+    for classe in _CLASSES:
+        hwnd = 0
+        while True:
+            hwnd = user32.FindWindowExW(None, hwnd, classe, None)
+            if not hwnd:
+                break
             pid = wt.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             if pid.value != moi:
                 trouvees.append(hwnd)
-        return True
-
-    user32.EnumWindows(visiter, 0)
     return trouvees
 
 
