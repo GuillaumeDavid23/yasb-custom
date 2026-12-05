@@ -151,9 +151,20 @@ def _verifier() -> None:
         logging.exception("Thème jour/nuit : échec")
 
 
+def _actif() -> bool:
+    return os.environ.get("YASB_THEME_AUTO", "").strip().lower() in ("1", "true", "oui", "yes")
+
+
+def preparer() -> None:
+    """À appeler avant la lecture de styles.css : la barre démarre directement avec le bon
+    thème (sinon le changement écrit au démarrage passerait inaperçu)."""
+    if _actif():
+        _verifier()
+
+
 def demarrer() -> None:
     global _timer
-    if os.environ.get("YASB_THEME_AUTO", "").strip().lower() not in ("1", "true", "oui", "yes"):
+    if not _actif():
         return
     from PyQt6.QtCore import QTimer
 
