@@ -21,9 +21,12 @@ def load_env():
         from dotenv import dotenv_values
 
         actuelles = {k for k, v in dotenv_values(env_path).items() if v is not None}
-        for cle in filter(None, os.environ.get("YASB_ENV_KEYS", "").split(",")):
-            if cle not in actuelles:
-                os.environ.pop(cle, None)
+        anciennes = set(filter(None, os.environ.get("YASB_ENV_KEYS", "").split(",")))
+        if not anciennes:
+            # premier passage : les réglages du fork (YASB_*, HA_*) ne viennent que du .env
+            anciennes = {k for k in os.environ if k.startswith(("YASB_THEME_", "YASB_DEV_", "HA_"))}
+        for cle in anciennes - actuelles:
+            os.environ.pop(cle, None)
         os.environ["YASB_ENV_KEYS"] = ",".join(sorted(actuelles))
         if not load_dotenv(env_path, override=True):
             logging.warning("Failed to load environment variables from %s", env_path)
