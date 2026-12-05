@@ -2,7 +2,8 @@
 
 Adresse et jeton lus dans ~/.config/yasb/.env : HA_URL et HA_TOKEN (jeton d'accès longue
 durée). Les états sont relus toutes les 30 s, ou toutes les 5 s quand une fenêtre est
-ouverte (rythme_rapide). Tout passe hors du thread de l'interface.
+ouverte (rythme_rapide). Tout passe hors du thread de l'interface. Au premier relevé,
+les entités utiles sont listées dans yasb.log pour régler la config.
 """
 
 from __future__ import annotations

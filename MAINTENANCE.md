@@ -25,6 +25,10 @@ YASB tourne sur le PC depuis `Documents\Dev\yasb-custom`, lancé par le raccourc
 | `YASB_DEV_PROFIL=1` | Profil d'une minute au démarrage : ce qui occupe le thread principal. |
 | `YASB_LANGUAGE=fr` | Interface en français. |
 | `YASB_HIDE_TASKBAR=1` | Cache la barre des tâches Windows tant que YASB tourne. |
+| `YASB_THEME_AUTO=1` | Thème jour/nuit calé sur le soleil (style de nuit : `~/.config/yasb/theme-nuit.css`). |
+| `YASB_FOND_JOUR`, `YASB_FOND_NUIT` | Fonds d'écran de jour et de nuit. |
+| `YASB_THEME_FORCE=jour\|nuit` | Fige la période, pour régler le thème. |
+| `HA_URL`, `HA_TOKEN` | Accès à Home Assistant (widgets Maison et Appareils). |
 
 Une modification poussée sur `fr-2.0.9` arrive donc sur le PC en moins d'une minute.
 
@@ -84,5 +88,7 @@ Le mode dev redémarre YASB sur le code corrigé.
 - `core/utils/barre_windows.py` : masquage de la barre des tâches Windows.
 - `widgets/yasb/claude_sessions.py` + `services/claude_sessions/` : sessions Claude Code.
 - `services/memoire/section.py` : WSL et plus gros consommateurs dans la fenêtre Mémoire.
+- `utils/theme_auto.py` : thème jour/nuit et fond d'écran selon le soleil.
+- `widgets/yasb/home_assistant.py` + `services/home_assistant/` : Maison et Appareils.
 - `applications.py` : agrandissement façon dock macOS (`hover_zoom`).
 - Mises à jour depuis le fork, bouton winget réparé, horloge fr-FR, sites et météo en français.
