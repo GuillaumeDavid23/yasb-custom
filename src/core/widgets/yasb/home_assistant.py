@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import threading
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -40,6 +41,8 @@ _ACTIONS = {
     "preheating": "Préchauffe",
 }
 _TEMPO = {"blue": ("Bleu", "bleu"), "white": ("Blanc", "blanc"), "red": ("Rouge", "rouge")}
+# Date du dernier jour rouge annoncé : survit aux redémarrages du mode dev
+_FICHIER_TEMPO = os.path.join(DEFAULT_CONFIG_DIRECTORY, "tempo-alerte.json")
 
 
 def _nombre(v: Any, decimales: int = 1, unite: str = "") -> str:
@@ -169,11 +172,62 @@ class MaisonWidget(_BaseHa):
         self.config = config
         self._etats: dict[str, dict] = {}
         self._preparer(config)
+        self._icone_toast = os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png")
+        # Pastille jour rouge : style par défaut, surchargeable par .ha-maison .tempo-alerte
+        self._pastille_tempo = QLabel("\u25cf")
+        self._pastille_tempo.setProperty("class", "tempo-alerte")
+        self._pastille_tempo.setStyleSheet("color: #e5484d; font-size: 10px; padding: 0 0 0 4px;")
+        self._pastille_tempo.hide()
+        self._widget_container_layout.addWidget(self._pastille_tempo)
         self._ha = HomeAssistant.instance()
         self._ha.etats.connect(self._sur_etats)
         if self._ha.dernier:
             self._etats = self._ha.dernier
         self._mettre_a_jour()
+
+    # ----- jour rouge Tempo -----
+
+    def _couleur(self, entity: str) -> str:
+        return str(self._etats.get(entity, {}).get("state", "")).lower() if entity else ""
+
+    def _alerte_tempo(self) -> None:
+        if not self.config.tempo_alerte:
+            self._pastille_tempo.hide()
+            return
+        auj = self._couleur(self.config.tempo) == "red"
+        demain = self._couleur(self.config.tempo_demain) == "red"
+        if demain:
+            info = "Demain : jour rouge Tempo. Pense à décaler les gros consommateurs."
+        elif auj:
+            info = "Aujourd'hui : jour rouge Tempo (6 h à 22 h)."
+        else:
+            info = ""
+        self._pastille_tempo.setVisible(bool(info))
+        if info:
+            set_tooltip(self._pastille_tempo, info)
+        if demain and datetime.now().hour >= self.config.tempo_heure_notification:
+            self._notifier_rouge((date.today() + timedelta(days=1)).isoformat())
+
+    def _notifier_rouge(self, jour: str) -> None:
+        try:
+            with open(_FICHIER_TEMPO, encoding="utf-8") as f:
+                if json.load(f).get("jour") == jour:
+                    return
+        except OSError, ValueError:
+            pass
+        try:
+            with open(_FICHIER_TEMPO, "w", encoding="utf-8") as f:
+                json.dump({"jour": jour}, f)
+        except OSError as e:
+            logging.debug("Maison : %s non enregistré : %s", _FICHIER_TEMPO, e)
+        try:
+            ToastNotifier().show(
+                self._icone_toast,
+                "Demain : jour rouge Tempo",
+                "Électricité au prix fort de 6 h à 22 h. Lance lave-linge et lave-vaisselle ce soir.",
+            )
+        except Exception as e:
+            logging.debug("Maison : notification Tempo impossible : %s", e)
 
     def _climat(self) -> dict | None:
         if self.config.climate:
@@ -193,6 +247,7 @@ class MaisonWidget(_BaseHa):
             pass
 
     def _mettre_a_jour(self) -> None:
+        self._alerte_tempo()
         c = self._climat()
         a = (c or {}).get("attributes", {})
         action = a.get("hvac_action") or ""

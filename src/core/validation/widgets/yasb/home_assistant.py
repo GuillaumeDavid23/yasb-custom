@@ -57,6 +57,9 @@ class MaisonConfig(CustomBaseModel):
     sensors: list[HaCapteur] = []
     tempo: str = ""  # capteur de couleur Tempo (blue / white / red)
     tempo_demain: str = ""
+    # Jour rouge : pastille dans la barre (veille et jour J) et notification la veille
+    tempo_alerte: bool = True
+    tempo_heure_notification: int = Field(default=18, ge=0, le=23)  # pas de notification avant cette heure
     scripts: list[HaScript] = []
     # Mise en page large : températures, énergie, commandes du bureau et de la maison
     temperatures: list[HaCapteur] = []
