@@ -101,7 +101,11 @@ class HomeAssistant(QObject):
             attrs = e.get("attributes", {})
             if dom in ("climate", "script", "scene") or (
                 dom == "sensor"
-                and (attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum"))
+                and (
+                    attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum")
+                    or attrs.get("unit_of_measurement") in ("€", "EUR", "W", "kW", "%")
+                    or "tempo" in eid
+                )
             ):
                 utiles.append(
                     f"  {eid} = {e.get('state')} {attrs.get('unit_of_measurement', '')} ({attrs.get('friendly_name', '')})"
