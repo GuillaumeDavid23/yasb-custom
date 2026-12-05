@@ -238,14 +238,11 @@ class ActiveWindowWidget(BaseWidget):
         hwnd = int(info["hwnd"])
         user32 = ctypes.windll.user32
         titre = str(info.get("title") or "")
-        exe = ""
-        try:
-            exe = str((info.get("process") or {}).get("name") or "")
-            pid = int((info.get("process") or {}).get("pid") or 0)
-        except (TypeError, ValueError, AttributeError):
-            pid = 0
+        processus = info.get("process") or {}
+        exe = str(processus.get("name") or "") if isinstance(processus, dict) else ""
 
-        menu = QMenu(self)
+        menu = QMenu(self.window())
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.setProperty("class", "context-menu")
         nom = os.path.splitext(exe)[0] if exe else "Fenêtre"
         entete = menu.addAction(nom)
@@ -257,7 +254,7 @@ class ActiveWindowWidget(BaseWidget):
         menu.addSeparator()
         menu.addAction("Copier le titre", lambda: QGuiApplication.clipboard().setText(titre))
 
-        chemin = str((info.get("process") or {}).get("path") or "")
+        chemin = str(processus.get("path") or "") if isinstance(processus, dict) else ""
 
         def emplacement() -> None:
             subprocess.Popen(["explorer.exe", "/select,", chemin])
@@ -266,7 +263,10 @@ class ActiveWindowWidget(BaseWidget):
             menu.addAction("Ouvrir l'emplacement du programme", emplacement)
         menu.addSeparator()
         menu.addAction("Fermer", lambda: user32.PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
-        menu.exec(QCursor.pos())
+        # popup + activateWindow : le menu se ferme quand on clique ailleurs (même méthode
+        # que le menu des applis ouvertes de YASB)
+        menu.popup(QCursor.pos())
+        menu.activateWindow()
 
     def _toggle_title_text(self) -> None:
         self._show_alt = not self._show_alt

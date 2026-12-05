@@ -370,7 +370,8 @@ class ClickableLabel(QLabel):
         dock = self.parent_widget
         if dock is None:
             return
-        menu = QMenu(self)
+        menu = QMenu(self.window())
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.setProperty("class", "context-menu")
         titre = menu.addAction(self.nom)
         titre.setEnabled(False)
@@ -386,4 +387,7 @@ class ClickableLabel(QLabel):
         menu.addAction("Retirer du dock", lambda: dock.retirer(self))
         if dock.nb_retires():
             menu.addAction(f"Réafficher les icônes retirées ({dock.nb_retires()})", dock.tout_reafficher)
-        menu.exec(QCursor.pos())
+        # popup + activateWindow : le menu se ferme quand on clique ailleurs (même méthode
+        # que le menu des applis ouvertes de YASB)
+        menu.popup(QCursor.pos())
+        menu.activateWindow()
