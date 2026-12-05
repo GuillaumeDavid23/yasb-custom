@@ -16,6 +16,7 @@ from core.tray import SystemTrayManager
 from core.ui.views.welcome import run_setup_wizard
 from core.utils.barre_windows import demarrer as masquer_barre_windows
 from core.utils.controller import start_cli_server
+from core.utils.mode_dev import demarrer as demarrer_mode_dev
 from core.utils.single_instance import single_instance_lock
 from core.utils.system_colors import SystemColorsService
 from core.utils.traduction import installer as installer_traduction
@@ -82,6 +83,7 @@ async def main_async(app: YASBApplication):
     try:
         manager.initialize_bars(init=True)
         masquer_barre_windows(app)
+        demarrer_mode_dev()
         # Initialise file watcher if needed
         observer = create_observer(manager) if config.watch_config or config.watch_stylesheet else None
         if observer:
