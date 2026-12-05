@@ -245,6 +245,7 @@ class ActiveWindowWidget(BaseWidget):
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.setProperty("class", "context-menu")
         nom = os.path.splitext(exe)[0] if exe else "Fenêtre"
+        nom = nom[:1].upper() + nom[1:]
         entete = menu.addAction(nom)
         entete.setEnabled(False)
         menu.addSeparator()
