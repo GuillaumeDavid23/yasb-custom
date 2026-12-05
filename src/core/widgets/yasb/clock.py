@@ -33,9 +33,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.utils.traduction import traduire
 from core.config import HOME_CONFIGURATION_DIR
 from core.utils.tooltip import set_tooltip, show_tooltip_now
+from core.utils.traduction import traduire
 from core.utils.utilities import PopupWidget, refresh_widget_style
 from core.utils.win32.backdrop import enable_blur
 from core.utils.win32.utils import apply_qmenu_style
@@ -488,11 +488,17 @@ class ClockWidget(BaseWidget):
         if not self._locale:
             return None, None
 
-        org_locale_time = locale.getlocale(locale.LC_TIME)
+        # setlocale(cat) renvoie le nom brut de la locale, que getlocale() ne sait pas
+        # toujours analyser (« fr-FR » sous Windows avec Python 3.14 : ValueError).
+        org_locale_time: LocaleSetting | None
         org_locale_ctype: LocaleSetting | None
         try:
-            org_locale_ctype = locale.getlocale(locale.LC_CTYPE)
-        except locale.Error:
+            org_locale_time = locale.setlocale(locale.LC_TIME)
+        except (locale.Error, ValueError):
+            org_locale_time = None
+        try:
+            org_locale_ctype = locale.setlocale(locale.LC_CTYPE)
+        except (locale.Error, ValueError):
             org_locale_ctype = None
 
         try:
@@ -513,7 +519,10 @@ class ClockWidget(BaseWidget):
         if org_locale_time is None:
             return
 
-        locale.setlocale(locale.LC_TIME, org_locale_time)
+        try:
+            locale.setlocale(locale.LC_TIME, org_locale_time)
+        except (locale.Error, ValueError):
+            pass
         if org_locale_ctype:
             try:
                 locale.setlocale(locale.LC_CTYPE, org_locale_ctype)
