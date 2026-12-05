@@ -1,0 +1,42 @@
+name: Vérification du code
+
+# Filet de sécurité à chaque modification : erreurs de syntaxe et de logique (ruff),
+# compilation de tout le code, traduction JSON valide. Le mode dev du PC récupère les
+# commits toutes les 30 s : un échec ici est visible sur GitHub avant d'aller plus loin.
+
+on:
+  push:
+    branches:
+      - fr-2.0.9
+      - 'maj/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    name: Ruff, compilation, traductions
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Ruff (erreurs bloquantes)
+        run: |
+          pip install --quiet ruff
+          ruff check src --select E9,F63,F7,F82,F401,F811,F841 --output-format=github
+      - name: Compilation de tout le code
+        run: python -m compileall -q src
+      - name: Traductions JSON valides
+        run: |
+          python - <<'PY'
+          import json, pathlib, re
+          for f in pathlib.Path("src/translations").glob("*.json"):
+              d = json.loads(f.read_text(encoding="utf-8"))
+              for motif, _ in d.get("regex", []):
+                  re.compile(motif)
+              print(f"{f.name} : {len(d.get('exact', {}))} textes, {len(d.get('regex', []))} règles")
+          PY

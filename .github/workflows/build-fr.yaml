@@ -3,10 +3,9 @@ name: Version française (installateur)
 # Compile YASB avec la traduction française et publie l'installateur .msi
 # dans une « Release » du fork, téléchargeable directement.
 
+# Lancement manuel (Actions > Version française > Run workflow) : une release par version
+# stable voulue, pas une par modification (le quotidien passe par le mode dev).
 on:
-  push:
-    branches:
-      - fr-2.0.9
   workflow_dispatch:
 
 permissions:

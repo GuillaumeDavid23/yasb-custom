@@ -1,0 +1,81 @@
+name: Suivi de YASB officiel
+
+# Chaque lundi : si amnweb/yasb a publié une nouvelle version 2.x, prépare son intégration
+# sur une branche maj/<version> et propose une pull request vers fr-2.0.9. En cas de
+# conflit, rien n'est poussé : le résumé liste les fichiers à reprendre et le job échoue
+# (GitHub envoie alors un e-mail).
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  suivi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: fr-2.0.9
+          fetch-depth: 0
+
+      - name: Chercher une nouvelle version officielle
+        id: version
+        run: |
+          git remote add officiel https://github.com/amnweb/yasb.git
+          git fetch officiel --tags --quiet
+          base=$(cat .fork/base-officielle)
+          derniere=$(git tag -l 'v2.*' --sort=-v:refname | grep -E '^v2\.[0-9]+\.[0-9]+$' | head -1)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "derniere=$derniere" >> "$GITHUB_OUTPUT"
+          if [ "$derniere" = "$base" ] || [ -z "$derniere" ]; then
+            echo "Fork à jour : base $base, dernière version officielle 2.x $derniere" >> "$GITHUB_STEP_SUMMARY"
+            echo "a_faire=non" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --heads origin "maj/$derniere" >/dev/null; then
+            echo "La branche maj/$derniere existe déjà : intégration déjà proposée." >> "$GITHUB_STEP_SUMMARY"
+            echo "a_faire=non" >> "$GITHUB_OUTPUT"
+          else
+            echo "a_faire=oui" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fusionner la nouvelle version
+        if: steps.version.outputs.a_faire == 'oui'
+        env:
+          BASE: ${{ steps.version.outputs.base }}
+          DERNIERE: ${{ steps.version.outputs.derniere }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "maj/$DERNIERE"
+          if git merge --no-edit "$DERNIERE"; then
+            echo "$DERNIERE" > .fork/base-officielle
+            git commit -am "Base officielle : $DERNIERE"
+            git push origin "maj/$DERNIERE"
+            corps=$(printf '%s\n' \
+              "Nouvelle version officielle **$DERNIERE** (base actuelle : $BASE), fusionnée sans conflit." \
+              "" \
+              "À vérifier avant de fusionner :" \
+              "- la vérification du code est verte sur cette branche ;" \
+              "- les nouveaux textes anglais de l'interface, à ajouter dans src/translations/fr.json ;" \
+              "- les notes de version : https://github.com/amnweb/yasb/releases/tag/$DERNIERE" \
+              "" \
+              "Une fois fusionnée, le mode dev du PC récupère la mise à jour tout seul.")
+            if gh pr create --base fr-2.0.9 --head "maj/$DERNIERE" --title "Intégrer YASB $DERNIERE" --body "$corps"; then
+              echo "Pull request ouverte pour $DERNIERE." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Branche maj/$DERNIERE poussée. Ouvre la pull request ici : https://github.com/${{ github.repository }}/compare/fr-2.0.9...maj/$DERNIERE" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            {
+              echo "## Conflits avec YASB $DERNIERE"
+              echo "Fichiers à reprendre à la main :"
+              git diff --name-only --diff-filter=U | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort
+            exit 1
+          fi
