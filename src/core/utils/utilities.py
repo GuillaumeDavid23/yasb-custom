@@ -453,6 +453,20 @@ class PopupWidget(QWidget):
         super().showEvent(a0)
 
         self.activateWindow()
+        # Finition : la fenêtre glisse de quelques pixels depuis la barre en apparaissant
+        try:
+            cible = self.pos()
+            parent_y = self._parent.mapToGlobal(QPoint(0, 0)).y() if self._parent is not None else cible.y()
+            decalage = -8 if cible.y() > parent_y else 8
+            self._slide_animation = QPropertyAnimation(self, b"pos", self)
+            self._slide_animation.setDuration(180)
+            self._slide_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._slide_animation.setStartValue(QPoint(cible.x(), cible.y() + decalage))
+            self._slide_animation.setEndValue(cible)
+            self._slide_animation.start()
+        except RuntimeError:
+            pass
+        self._fade_animation.setDuration(max(self._fade_animation.duration(), 160))
         self._fade_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fade_animation.setStartValue(0.0)
         self._fade_animation.setEndValue(1.0)
