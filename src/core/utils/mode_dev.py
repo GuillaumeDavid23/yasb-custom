@@ -132,6 +132,44 @@ def _git_pull() -> None:
     threading.Thread(target=tache, daemon=True, name="ModeDevPull").start()
 
 
+_timer_mesure = None
+_cpu_precedent: tuple[float, float] | None = None
+
+
+def _mesurer() -> None:
+    """Journalise la consommation de YASB (mode dev uniquement) pour suivre les optimisations."""
+    global _cpu_precedent
+    try:
+        import time
+
+        import psutil
+        from PyQt6.QtWidgets import QApplication
+
+        p = psutil.Process()
+        t = p.cpu_times()
+        cpu_total = t.user + t.system
+        maintenant = time.monotonic()
+        cpu_pct = None
+        if _cpu_precedent is not None:
+            duree = maintenant - _cpu_precedent[1]
+            if duree > 0:
+                cpu_pct = (cpu_total - _cpu_precedent[0]) / duree * 100
+        _cpu_precedent = (cpu_total, maintenant)
+        mem = p.memory_full_info() if hasattr(p, "memory_full_info") else p.memory_info()
+        prive = getattr(mem, "private", None) or getattr(mem, "uss", 0)
+        nb_widgets = len(QApplication.allWidgets())
+        logging.info(
+            "Mesure : CPU %s %% (1 cœur), RAM privée %.0f Mo, ensemble de travail %.0f Mo, %d threads, %d widgets Qt",
+            f"{cpu_pct:.2f}" if cpu_pct is not None else "?",
+            prive / 1048576,
+            mem.rss / 1048576,
+            p.num_threads(),
+            nb_widgets,
+        )
+    except Exception as e:
+        logging.debug("Mesure impossible : %s", e)
+
+
 def demarrer() -> None:
     global _timer, _etat
     if IS_FROZEN or os.environ.get("YASB_DEV_RELOAD", "").strip().lower() not in ("1", "true", "oui", "yes"):
@@ -148,4 +186,10 @@ def demarrer() -> None:
         _timer_pull.timeout.connect(_git_pull)
         _timer_pull.start(_INTERVALLE_PULL_MS)
         _git_pull()
+    if os.environ.get("YASB_DEV_MESURE", "1").strip().lower() not in ("0", "false", "non", "no"):
+        global _timer_mesure
+        _timer_mesure = QTimer()
+        _timer_mesure.timeout.connect(_mesurer)
+        _timer_mesure.start(30_000)
+        _mesurer()
     logging.info("Mode dev actif : redémarrage automatique à chaque modification de %s", SCRIPT_PATH)
