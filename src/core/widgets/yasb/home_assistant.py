@@ -458,15 +458,19 @@ class MaisonWidget(_BaseHa):
         cliquable = dom in ("script", "scene", "light", "switch", "fan", "input_boolean", "cover", "lock")
         lay = QHBoxLayout(b)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
         image = self._icone_image(cmd, e)
         if image:
             ic = QLabel()
             ic.setPixmap(self._teinter(image, classe))
-            ic.setFixedWidth(22)
         else:
             ic = QLabel(cmd.icon or self._icone_defaut(e))
         ic.setProperty("class", f"command-icon {classe}")
+        # Colonne d'icône étroite et fixe : glyphes et images alignés, texte collé à l'icône
+        # (une marge ou un min-width du style élargissait l'écart à droite de l'icône).
+        ic.setStyleSheet("padding: 0px; margin: 0px; min-width: 0px;")
+        ic.setFixedWidth(20)
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(ic)
         txt = QVBoxLayout()
         txt.setSpacing(0)
