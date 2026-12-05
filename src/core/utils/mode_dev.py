@@ -119,8 +119,36 @@ def _surveiller() -> bool:
     return True
 
 
+_config_mtimes: dict[str, float] = {}
+
+
+def _config_modifiee() -> str | None:
+    """Les modifications faites depuis une autre machine (partage, bridge) n'émettent pas
+    toujours d'événement système : on compare aussi les dates de config.yaml, styles.css, .env."""
+    from settings import DEFAULT_CONFIG_DIRECTORY
+
+    change = None
+    for nom in ("config.yaml", "styles.css", ".env"):
+        chemin = os.path.join(DEFAULT_CONFIG_DIRECTORY, nom)
+        try:
+            m = os.path.getmtime(chemin)
+        except OSError:
+            continue
+        avant = _config_mtimes.get(chemin)
+        _config_mtimes[chemin] = m
+        if avant is not None and m != avant:
+            change = nom
+    return change
+
+
 def _verifier() -> None:
     global _etat
+    nom = _config_modifiee()
+    if nom:
+        from core.utils.controller import reload_application
+
+        reload_application(f"Mode dev : {nom} modifié, redémarrage...")
+        return
     if os.path.exists(os.path.join(_dossier_captures(), "demande")):
         try:
             _captures()
