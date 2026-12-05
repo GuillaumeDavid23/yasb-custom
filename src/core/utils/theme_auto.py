@@ -29,6 +29,7 @@ FIN = "/* THEME-NUIT:FIN */"
 
 _timer = None
 _periode: str | None = None
+_mtime_source: float | None = None
 
 
 def soleil(jour: date, lat: float, lon: float) -> tuple[datetime | None, datetime | None]:
@@ -128,11 +129,20 @@ def _appliquer_fond(periode: str) -> None:
 
 
 def _verifier() -> None:
-    global _periode
+    global _periode, _mtime_source
     try:
         p = periode_actuelle()
+        try:
+            mtime = os.path.getmtime(os.path.join(DEFAULT_CONFIG_DIRECTORY, "theme-nuit.css"))
+        except OSError:
+            mtime = None
         if p == _periode:
+            # theme-nuit.css retouché pendant la nuit : on réinjecte sans attendre le lendemain
+            if p == "nuit" and mtime != _mtime_source and _appliquer_css(p):
+                logging.info("Thème nuit : style mis à jour")
+            _mtime_source = mtime
             return
+        _mtime_source = mtime
         _periode = p
         css_change = _appliquer_css(p)
         _appliquer_fond(p)
