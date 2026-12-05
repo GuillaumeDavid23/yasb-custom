@@ -605,6 +605,7 @@ class ClaudeUsageWidget(BaseWidget):
             empty = not total and not any(series)
             if self._token_empty_label is not None:
                 self._token_empty_label.setVisible(empty)
+            self._token_total_label.setVisible(not empty)
             if self._token_graph_container is not None:
                 self._token_graph_container.setVisible(not empty)
             if self._token_graph is not None:

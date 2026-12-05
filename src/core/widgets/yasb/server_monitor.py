@@ -227,8 +227,8 @@ class ServerMonitor(BaseWidget):
         header_layout.setSpacing(0)
 
         # Add refresh time
-        refresh_time = "Never" if not self._last_refresh_time else self._get_time_ago()
-        refresh_label = QLabel(f"Last check {refresh_time}")
+        refresh_time = "jamais" if not self._last_refresh_time else self._get_time_ago()
+        refresh_label = QLabel(f"Vérifié {refresh_time}")
         refresh_label.setProperty("class", "refresh-time")
         header_layout.addWidget(refresh_label)
 
@@ -274,19 +274,17 @@ class ServerMonitor(BaseWidget):
 
     def _get_time_ago(self):
         if not self._last_refresh_time:
-            return "Never"
+            return "jamais"
 
         diff = datetime.now() - self._last_refresh_time
         seconds = int(diff.total_seconds())
 
         if seconds < 60:
-            return f"{seconds} seconds ago"
-
+            return "à l'instant"
         minutes = seconds // 60
-        if minutes == 1:
-            return "1 minute ago"
-        else:
-            return f"{minutes} minutes ago"
+        if minutes < 60:
+            return f"il y a {minutes} min"
+        return f"il y a {minutes // 60} h {minutes % 60:02d}"
 
     def _update_menu_content(self):
         layout = self.dialog.layout()
@@ -308,7 +306,7 @@ class ServerMonitor(BaseWidget):
         label_item = header_layout.itemAt(0) if header_layout else None
         refresh_label = label_item.widget() if label_item else None
         if isinstance(refresh_label, QLabel):
-            refresh_label.setText(f"Last check {self._get_time_ago()}")
+            refresh_label.setText(f"Vérifié {self._get_time_ago()}")
 
     def _trigger_reload(self):
         self._set_menu_loader(True)
@@ -407,20 +405,24 @@ class ServerMonitor(BaseWidget):
                 server_status.setProperty("class", "status")
                 h_layout.addWidget(server_status)
 
-                ssl_status = ""
-                if self.config.ssl_check and isinstance(server_data.get("ssl"), int):
-                    ssl_status = f", SSL expires in {server_data['ssl']} days"
+                # Détails compacts : « 130 ms · HTTP 200 · SSL 40 j », SSL en alerte sous 30 jours.
+                ssl_jours = server_data.get("ssl") if self.config.ssl_check else None
+                alerte_ssl = isinstance(ssl_jours, int) and ssl_jours < 30
                 if server_data["status"] == "Online":
-                    details_text = (
-                        f"{server_data_response_time}{ssl_status}, response code: {server_data['response_code']}"
-                    )
+                    morceaux = [
+                        str(server_data_response_time).replace("ms", " ms"),
+                        f"HTTP {server_data['response_code']}",
+                    ]
+                    if isinstance(ssl_jours, int):
+                        morceaux.append(f"SSL {ssl_jours} j" + (" · à renouveler" if alerte_ssl else ""))
+                    details_text = "  ·  ".join(morceaux)
                 elif server_data.get("no_internet"):
-                    details_text = "Server is unreachable (no internet)"
+                    details_text = "Injoignable (pas de connexion Internet)"
                 else:
-                    details_text = "Server is offline"
+                    details_text = "Hors ligne"
 
                 details = QLabel(details_text)
-                details.setProperty("class", "details")
+                details.setProperty("class", "details ssl-warn" if alerte_ssl else "details")
 
                 row_widget_layout.addWidget(name_status_widget)
                 row_widget_layout.addWidget(details)

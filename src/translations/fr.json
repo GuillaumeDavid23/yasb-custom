@@ -108,7 +108,7 @@
     "Utilization": "Utilisation",
     "Usage": "Utilisation",
     "Frequency": "Fréquence",
-    "Max frequency": "Fréquence max.",
+    "Max frequency": "Fréquence de base",
     "All memory": "Mémoire totale",
     "Available": "Disponible",
     "Cached": "En cache",
@@ -254,9 +254,30 @@
     "Yes": "Oui",
     "No": "Non",
     "OK": "OK",
-    "No Claude Code activity for this period": "Aucune activité Claude Code sur cette période"
+    "No Claude Code activity for this period": "Aucune activité Claude Code sur cette période",
+    "<b>CPU</b> Usage": "<b>Processeur</b>",
+    "<b>Memory</b> Usage": "<b>Mémoire</b>",
+    "Cores (P / L)": "Cœurs (P / L)",
+    "Winget Update": "Mises à jour des applis",
+    "Scoop Update": "Mises à jour Scoop"
   },
   "regex": [
+    [
+      "^([\\d.,]+) ?TB$",
+      "\\1 To"
+    ],
+    [
+      "^([\\d.,]+) ?GB$",
+      "\\1 Go"
+    ],
+    [
+      "^([\\d.,]+) ?MB$",
+      "\\1 Mo"
+    ],
+    [
+      "^([\\d.,]+) ?KB$",
+      "\\1 Ko"
+    ],
     [
       "^Humidity (.+)$",
       "Humidité \\1"
