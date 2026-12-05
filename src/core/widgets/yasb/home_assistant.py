@@ -331,7 +331,7 @@ class MaisonWidget(_BaseHa):
             sec.setProperty("class", "section")
             v = QVBoxLayout(sec)
             v.setContentsMargins(0, 0, 0, 0)
-            t = QLabel("Énergie")
+            t = QLabel("Relevés")
             t.setProperty("class", "section-title")
             v.addWidget(t)
             grille = QGridLayout()
