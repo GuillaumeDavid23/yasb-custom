@@ -240,6 +240,183 @@ class MaisonWidget(_BaseHa):
         service = "turn_on"
         self._ha.appeler(dom, service, {"entity_id": entity})
 
+    # ----- mise en page large -----
+
+    def _valeur(self, entity: str, dec: int | None = None) -> str:
+        e = self._etats.get(entity) if entity else None
+        if not e:
+            return "--"
+        unite = e.get("attributes", {}).get("unit_of_measurement", "")
+        if dec is None:
+            dec = 0 if unite in ("W", "j", "%") else 2 if unite in ("€", "EUR") else 1
+        unite = "€" if unite == "EUR" else unite
+        return _nombre(e.get("state"), dec, f" {unite}" if unite else "")
+
+    @staticmethod
+    def _carte(classe: str = "card") -> tuple[QFrame, QVBoxLayout]:
+        f = QFrame()
+        f.setProperty("class", classe)
+        v = QVBoxLayout(f)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        return f, v
+
+    @staticmethod
+    def _titre(texte: str) -> QLabel:
+        t = QLabel(texte)
+        t.setProperty("class", "card-title")
+        return t
+
+    def _tuile_valeur(self, libelle: str, valeur: str, classe: str = "") -> QFrame:
+        f = QFrame()
+        f.setProperty("class", f"tile {classe}".strip())
+        v = QVBoxLayout(f)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        l1 = QLabel(libelle)
+        l1.setProperty("class", "tile-label")
+        l2 = QLabel(valeur)
+        l2.setProperty("class", f"tile-value {classe}".strip())
+        v.addWidget(l1)
+        v.addWidget(l2)
+        return f
+
+    def _etat_commande(self, e: dict) -> tuple[str, str, bool]:
+        """(libellé d'état, classe, actif) selon le domaine de l'entité."""
+        dom = e["entity_id"].split(".", 1)[0]
+        st = str(e.get("state", ""))
+        if st == "unavailable":
+            return "Indisponible", "off", False
+        if dom in ("light", "switch", "fan", "input_boolean"):
+            return ("Allumé", "on", True) if st == "on" else ("Éteint", "off", False)
+        if dom == "cover":
+            return {
+                "open": ("Ouvert", "on", True),
+                "closed": ("Fermé", "off", False),
+                "opening": ("Ouverture…", "on", True),
+                "closing": ("Fermeture…", "off", False),
+            }.get(st, ("Inconnu", "off", False))
+        if dom == "lock":
+            return ("Verrouillé", "off", False) if st == "locked" else ("Ouvert", "on", True)
+        if dom == "binary_sensor":
+            return ("Ouverte", "warn", True) if st == "on" else ("Fermée", "off", False)
+        if dom == "alarm_control_panel":
+            return {
+                "disarmed": ("Désarmée", "off", False),
+                "armed_away": ("Armée (absence)", "on", True),
+                "armed_home": ("Armée (présence)", "on", True),
+                "armed_night": ("Armée (nuit)", "on", True),
+                "pending": ("Armement…", "warn", True),
+                "arming": ("Armement…", "warn", True),
+                "triggered": ("Déclenchée !", "alert", True),
+            }.get(st, (st, "off", False))
+        if dom in ("sensor",):
+            return self._valeur(e["entity_id"]), "off", False
+        return "", "off", False
+
+    @staticmethod
+    def _icone_defaut(e: dict) -> str:
+        dom = e["entity_id"].split(".", 1)[0]
+        st = e.get("state")
+        return {
+            "light": "",
+            "switch": "",
+            "fan": "",
+            "cover": "" if st in ("open", "opening") else "",
+            "lock": "" if st == "locked" else "",
+            "alarm_control_panel": "",
+            "binary_sensor": "",
+            "sensor": "",
+            "script": "",
+            "scene": "",
+        }.get(dom, "")
+
+    def _agir(self, cmd: Any) -> None:
+        e = self._etats.get(cmd.entity)
+        if not e:
+            return
+        dom = cmd.entity.split(".", 1)[0]
+        st = e.get("state")
+        if dom in ("script", "scene"):
+            self._ha.appeler(dom, "turn_on", {"entity_id": cmd.entity})
+        elif dom in ("light", "switch", "fan", "input_boolean"):
+            self._ha.appeler(dom, "toggle", {"entity_id": cmd.entity})
+            e["state"] = "off" if st == "on" else "on"
+        elif dom == "cover":
+            service = "stop_cover" if st in ("opening", "closing") else "close_cover" if st == "open" else "open_cover"
+            self._ha.appeler("cover", service, {"entity_id": cmd.entity})
+            e["state"] = {"open_cover": "opening", "close_cover": "closing"}.get(service, st)
+        elif dom == "lock":
+            self._ha.appeler("lock", "unlock" if st == "locked" else "lock", {"entity_id": cmd.entity})
+        else:
+            return
+        self._remplir()
+
+    def _tuile_commande(self, cmd: Any) -> QPushButton | None:
+        e = self._etats.get(cmd.entity)
+        if not e:
+            return None
+        etat, classe, _actif = self._etat_commande(e)
+        nom = cmd.label or e.get("attributes", {}).get("friendly_name", cmd.entity)
+        b = QPushButton()
+        b.setProperty("class", f"command {classe}")
+        dom = cmd.entity.split(".", 1)[0]
+        cliquable = dom in ("script", "scene", "light", "switch", "fan", "input_boolean", "cover", "lock")
+        lay = QHBoxLayout(b)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        ic = QLabel(cmd.icon or self._icone_defaut(e))
+        ic.setProperty("class", f"command-icon {classe}")
+        lay.addWidget(ic)
+        txt = QVBoxLayout()
+        txt.setSpacing(0)
+        l1 = QLabel(nom)
+        l1.setProperty("class", "command-name")
+        txt.addWidget(l1)
+        if etat and dom not in ("script", "scene"):
+            l2 = QLabel(etat)
+            l2.setProperty("class", f"command-state {classe}")
+            txt.addWidget(l2)
+        lay.addLayout(txt, 1)
+        for w in (ic, l1):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if cliquable:
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            if cmd.confirm:
+
+                def confirmer(_=False, c=cmd, bouton=b, texte=l1, nom=nom) -> None:
+                    if bouton.property("armed"):
+                        self._agir(c)
+                        return
+                    bouton.setProperty("armed", True)
+                    texte.setText("Cliquer pour confirmer")
+                    QTimer.singleShot(
+                        4000, lambda: (bouton.setProperty("armed", False), texte.setText(nom)) if bouton else None
+                    )
+
+                b.clicked.connect(confirmer)
+            else:
+                b.clicked.connect(partial(self._agir, cmd))
+        else:
+            b.setEnabled(False)
+        b.setMinimumHeight(46)
+        return b
+
+    def _grille_commandes(self, titre: str, commandes: list) -> QFrame | None:
+        tuiles = [t for t in (self._tuile_commande(c) for c in commandes) if t is not None]
+        if not tuiles:
+            return None
+        f, v = self._carte("section")
+        v.addWidget(self._titre(titre))
+        g = QGridLayout()
+        g.setSpacing(8)
+        for i, t in enumerate(tuiles):
+            g.addWidget(t, i // 3, i % 3)
+        for c in range(3):
+            g.setColumnStretch(c, 1)
+        v.addLayout(g)
+        return f
+
     def _remplir(self) -> None:
         layout = self._vider_menu()
         if layout is None:
@@ -247,7 +424,9 @@ class MaisonWidget(_BaseHa):
         c = self._climat()
         a = (c or {}).get("attributes", {})
         action = a.get("hvac_action") or ""
-        layout.addWidget(self._entete("Maison", _ACTIONS.get(action, ""), f"summary {action}"))
+        alarme = self._etats.get(self.config.alarme) if self.config.alarme else None
+        droite_entete = _ACTIONS.get(action, "")
+        layout.addWidget(self._entete("Maison", droite_entete, f"summary {action}"))
         if not configure():
             self._non_configure(layout)
             return
@@ -257,27 +436,37 @@ class MaisonWidget(_BaseHa):
             layout.addWidget(attente)
             return
 
-        if c:
-            carte = QFrame()
-            carte.setProperty("class", "thermostat")
-            g = QHBoxLayout(carte)
-            g.setContentsMargins(0, 0, 0, 0)
-            gauche = QVBoxLayout()
-            nom = QLabel(a.get("friendly_name", "Chauffage"))
-            nom.setProperty("class", "card-title")
-            gauche.addWidget(nom)
-            actuelle = QLabel(_nombre(a.get("current_temperature"), 1, "°"))
-            actuelle.setProperty("class", "big-temp")
-            gauche.addWidget(actuelle)
-            g.addLayout(gauche, 1)
+        corps = QFrame()
+        corps.setProperty("class", "body")
+        colonnes = QHBoxLayout(corps)
+        colonnes.setContentsMargins(0, 0, 0, 0)
+        colonnes.setSpacing(14)
 
-            droite = QVBoxLayout()
-            droite.setSpacing(6)
-            titre_consigne = QLabel("Consigne")
-            titre_consigne.setProperty("class", "card-title")
-            titre_consigne.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            droite.addWidget(titre_consigne)
+        # --- colonne gauche : thermostat ---
+        if c:
+            from core.widgets.services.home_assistant.jauge import JaugeThermostat
+
+            carte, v = self._carte("card thermostat")
+            v.addWidget(self._titre(a.get("friendly_name", "Chauffage")))
+            jauge = JaugeThermostat()
+            jauge.setFixedSize(220, 220)
+
+            def _f(x: Any) -> float | None:
+                try:
+                    return float(x)
+                except TypeError, ValueError:
+                    return None
+
+            jauge.definir(
+                _f(a.get("current_temperature")),
+                _f(a.get("temperature")),
+                action,
+                mini=max(5.0, (_f(a.get("min_temp")) or 10.0)),
+                maxi=min(30.0, (_f(a.get("max_temp")) or 28.0)),
+            )
+            v.addWidget(jauge, 0, Qt.AlignmentFlag.AlignHCenter)
             reglage = QHBoxLayout()
+            reglage.setSpacing(10)
             moins = QPushButton("")
             moins.setProperty("class", "round-btn")
             moins.clicked.connect(lambda: self._consigne(-self.config.step))
@@ -289,86 +478,115 @@ class MaisonWidget(_BaseHa):
             plus.clicked.connect(lambda: self._consigne(self.config.step))
             for w in (moins, plus):
                 w.setCursor(Qt.CursorShape.PointingHandCursor)
+            reglage.addStretch()
             reglage.addWidget(moins)
-            reglage.addWidget(valeur, 1)
+            reglage.addWidget(valeur)
             reglage.addWidget(plus)
-            droite.addLayout(reglage)
-            g.addLayout(droite)
-            layout.addWidget(carte)
-
+            reglage.addStretch()
+            v.addLayout(reglage)
             modes = [m for m in a.get("hvac_modes", []) if m in _MODES]
             if modes:
                 ligne = QFrame()
                 ligne.setProperty("class", "modes")
                 h = QHBoxLayout(ligne)
                 h.setContentsMargins(0, 0, 0, 0)
-                h.setSpacing(6)
+                h.setSpacing(4)
                 for m in modes:
                     b = QPushButton(_MODES[m])
                     b.setProperty("class", "mode active" if c.get("state") == m else "mode")
                     b.setCursor(Qt.CursorShape.PointingHandCursor)
                     b.clicked.connect(partial(self._mode, m))
                     h.addWidget(b, 1)
-                layout.addWidget(ligne)
+                v.addWidget(ligne)
+            colonnes.addWidget(carte)
 
-        lignes = []
-        for s in self.config.sensors:
-            e = self._etats.get(s.entity)
-            if not e:
-                continue
-            at = e.get("attributes", {})
-            unite = at.get("unit_of_measurement", "")
-            dec = 0 if unite == "W" else 2 if unite == "€" else 1
-            val = _nombre(e.get("state"), dec, f" {unite}" if unite else "")
-            lignes.append((s.label or at.get("friendly_name", s.entity), val, ""))
-        for ent, titre in ((self.config.tempo, "Tempo aujourd'hui"), (self.config.tempo_demain, "Tempo demain")):
-            e = self._etats.get(ent) if ent else None
-            if e:
-                texte, classe = _TEMPO.get(str(e.get("state")).lower(), (str(e.get("state")), ""))
-                lignes.append((titre, texte, classe))
-        if lignes:
-            sec = QFrame()
-            sec.setProperty("class", "section")
-            v = QVBoxLayout(sec)
-            v.setContentsMargins(0, 0, 0, 0)
-            t = QLabel("Relevés")
-            t.setProperty("class", "section-title")
-            v.addWidget(t)
-            grille = QGridLayout()
-            grille.setHorizontalSpacing(12)
-            grille.setVerticalSpacing(5)
-            grille.setColumnStretch(0, 1)
-            for i, (lib, val, classe) in enumerate(lignes):
-                l1 = QLabel(lib)
+        # --- colonne droite : températures, énergie, Tempo ---
+        droite = QVBoxLayout()
+        droite.setSpacing(14)
+        temps = self.config.temperatures or [s for s in self.config.sensors if "°" in self._valeur(s.entity)]
+        if temps or alarme:
+            ligne_t = QHBoxLayout()
+            ligne_t.setSpacing(8)
+            for t in temps[:3]:
+                e = self._etats.get(t.entity, {})
+                ligne_t.addWidget(
+                    self._tuile_valeur(
+                        t.label or e.get("attributes", {}).get("friendly_name", ""), self._valeur(t.entity, 1)
+                    ),
+                    1,
+                )
+            if alarme:
+                etat, classe, _ = self._etat_commande(alarme)
+                ligne_t.addWidget(self._tuile_valeur("Alarme", etat, classe), 1)
+            droite.addLayout(ligne_t)
+
+        en = self.config.energie
+        if en.puissance or en.cout_jour:
+            carte, v = self._carte("card energie")
+            haut = QHBoxLayout()
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            col.addWidget(self._titre("Puissance instantanée"))
+            p = QLabel(self._valeur(en.puissance, 0))
+            p.setProperty("class", "big-value")
+            col.addWidget(p)
+            haut.addLayout(col, 1)
+            tempo_l = QVBoxLayout()
+            tempo_l.setSpacing(4)
+            for ent, titre in ((self.config.tempo, "Aujourd'hui"), (self.config.tempo_demain, "Demain")):
+                e = self._etats.get(ent) if ent else None
+                if e:
+                    texte, classe = _TEMPO.get(str(e.get("state")).lower(), (str(e.get("state")), ""))
+                    pastille = QLabel(f"{titre} : {texte}")
+                    pastille.setProperty("class", f"tempo-pill {classe}")
+                    pastille.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    tempo_l.addWidget(pastille)
+            haut.addLayout(tempo_l)
+            v.addLayout(haut)
+            tuiles = QHBoxLayout()
+            tuiles.setSpacing(8)
+            for ent, lib in ((en.cout_jour, "Aujourd'hui"), (en.cout_mois, "Ce mois"), (en.cout_prevu, "Fin de mois")):
+                if ent:
+                    tuiles.addWidget(self._tuile_valeur(lib, self._valeur(ent, 2)), 1)
+            v.addLayout(tuiles)
+            if en.rouges_restants:
+                r = QLabel(
+                    f"{self._valeur(en.rouges_restants, 0).replace(' j', '')} jours rouges restants cette saison"
+                )
+                r.setProperty("class", "footnote")
+                v.addWidget(r)
+            droite.addWidget(carte)
+        elif self.config.sensors:
+            carte, v = self._carte("card")
+            v.addWidget(self._titre("Relevés"))
+            g = QGridLayout()
+            for i, s in enumerate(self.config.sensors):
+                l1 = QLabel(s.label)
                 l1.setProperty("class", "row-label")
-                l2 = QLabel(("●  " if classe else "") + val)
-                l2.setProperty("class", f"row-value {classe}".strip())
-                l2.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                grille.addWidget(l1, i, 0)
-                grille.addWidget(l2, i, 1)
-            v.addLayout(grille)
-            layout.addWidget(sec)
+                l2 = QLabel(self._valeur(s.entity))
+                l2.setProperty("class", "row-value")
+                g.addWidget(l1, i, 0)
+                g.addWidget(l2, i, 1, Qt.AlignmentFlag.AlignRight)
+            v.addLayout(g)
+            droite.addWidget(carte)
+        droite.addStretch()
+        colonnes.addLayout(droite, 1)
+        layout.addWidget(corps)
 
+        for titre, liste in (("Bureau", self.config.bureau), ("Maison", self.config.commandes)):
+            bloc = self._grille_commandes(titre, liste)
+            if bloc is not None:
+                layout.addWidget(bloc)
         if self.config.scripts:
-            sec = QFrame()
-            sec.setProperty("class", "section")
-            v = QVBoxLayout(sec)
-            v.setContentsMargins(0, 0, 0, 0)
-            t = QLabel("Raccourcis")
-            t.setProperty("class", "section-title")
-            v.addWidget(t)
-            grille = QGridLayout()
-            grille.setSpacing(6)
-            for i, s in enumerate(self.config.scripts):
-                e = self._etats.get(s.entity, {})
-                libelle = s.label or e.get("attributes", {}).get("friendly_name", s.entity)
-                b = QPushButton(f"{s.icon}  {libelle}" if s.icon else libelle)
-                b.setProperty("class", "script")
-                b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.clicked.connect(partial(self._script, s.entity))
-                grille.addWidget(b, i // 2, i % 2)
-            v.addLayout(grille)
-            layout.addWidget(sec)
+            bloc = self._grille_commandes(
+                "Scènes",
+                [
+                    type("C", (), {"entity": s.entity, "label": s.label, "icon": s.icon, "confirm": False})()
+                    for s in self.config.scripts
+                ],
+            )
+            if bloc is not None:
+                layout.addWidget(bloc)
         if self._menu is not None:
             self._menu.adjustSize()
 

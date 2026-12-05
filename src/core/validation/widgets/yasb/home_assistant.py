@@ -31,6 +31,21 @@ class HaScript(CustomBaseModel):
     icon: str = ""
 
 
+class HaCommande(CustomBaseModel):
+    entity: str
+    label: str = ""
+    icon: str = ""  # glyphe Segoe Fluent ; vide : icône selon le type d'entité
+    confirm: bool = False  # demande un second clic (portail, arrêt du PC...)
+
+
+class HaEnergie(CustomBaseModel):
+    puissance: str = ""
+    cout_jour: str = ""
+    cout_mois: str = ""
+    cout_prevu: str = ""
+    rouges_restants: str = ""
+
+
 class MaisonConfig(CustomBaseModel):
     """Thermostat, énergie et scripts Home Assistant (HA_URL et HA_TOKEN dans .env)."""
 
@@ -43,6 +58,12 @@ class MaisonConfig(CustomBaseModel):
     tempo: str = ""  # capteur de couleur Tempo (blue / white / red)
     tempo_demain: str = ""
     scripts: list[HaScript] = []
+    # Mise en page large : températures, énergie, commandes du bureau et de la maison
+    temperatures: list[HaCapteur] = []
+    energie: HaEnergie = HaEnergie()
+    bureau: list[HaCommande] = []
+    commandes: list[HaCommande] = []
+    alarme: str = ""
     tooltip: bool = True
     menu: HaMenuConfig = HaMenuConfig()
     callbacks: HaCallbacksConfig = HaCallbacksConfig()
