@@ -1,3 +1,6 @@
+import json
+import logging
+import os
 import re
 from datetime import UTC, datetime
 from functools import partial
@@ -10,12 +13,17 @@ from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButto
 from core.utils.qobject import is_valid_qobject
 from core.utils.stat_popup import GraphWidget
 from core.utils.tooltip import set_tooltip
-from core.utils.utilities import PopupWidget, refresh_widget_style
+from core.utils.utilities import PopupWidget, ToastNotifier, refresh_widget_style
 from core.validation.widgets.yasb.claude_usage import ClaudeUsageConfig
 from core.widgets.base import BaseWidget
 from core.widgets.services.claude_usage.claude_api import ClaudeUsageService
 from core.widgets.services.claude_usage.status import STATUS_LEVELS, ClaudeStatusService
 from core.widgets.services.claude_usage.token_history import TokenHistoryService, summarize
+from settings import DEFAULT_CONFIG_DIRECTORY, SCRIPT_PATH
+
+# Fenêtres déjà signalées (fenêtre + date de remise à zéro) : survit aux redémarrages
+_FICHIER_ALERTES = os.path.join(DEFAULT_CONFIG_DIRECTORY, "claude-alertes.json")
+_FENETRES = (("five", "five_reset_iso", "5 heures"), ("seven", "seven_reset_iso", "7 jours"))
 
 _TOKEN_PERIODS: list[tuple[str, str]] = [
     ("session", "Session"),
@@ -127,6 +135,7 @@ class ClaudeUsageWidget(BaseWidget):
             self._status_service.data_ready.connect(self._on_status_data)
         self.destroyed.connect(lambda *_: self._release_service())
         self._update_label()
+        self._alerter()
 
     def _release_service(self) -> None:
         if getattr(self, "_service_released", False):
@@ -156,6 +165,71 @@ class ClaudeUsageWidget(BaseWidget):
         self._data = data
         self._update_label()
         self._sync_usage_sections()
+        self._alerter()
+
+    def _alerter(self) -> None:
+        """Une notification par fenêtre et par période : à 80 % sur 5 h, on est prévenu
+        une fois, puis de nouveau seulement après la remise à zéro."""
+        seuil = self.config.alert.threshold
+        depasse = [
+            (cle_reset, nom, self._data.get(cle))
+            for cle, cle_reset, nom in _FENETRES
+            if isinstance(self._data.get(cle), (int, float)) and self._data.get(cle) >= seuil
+        ]
+        classe = "widget-container alerte" if depasse else "widget-container"
+        if self._widget_container.property("class") != classe:
+            self._widget_container.setProperty("class", classe)
+            refresh_widget_style(self._widget_container)
+        if not self.config.alert.enabled or not depasse:
+            return
+        try:
+            with open(_FICHIER_ALERTES, encoding="utf-8") as f:
+                deja = set(json.load(f).get("signalees", []))
+        except OSError, ValueError:
+            deja = set()
+        nouvelles = []
+        for cle_reset, nom, valeur in depasse:
+            marque = f"{cle_reset}:{self._data.get(cle_reset) or ''}"
+            if marque in deja:
+                continue
+            deja.add(marque)
+            reset = self._fmt_reset_fr(self._data.get(cle_reset))
+            nouvelles.append((nom, valeur, reset))
+        if not nouvelles:
+            return
+        try:
+            with open(_FICHIER_ALERTES, "w", encoding="utf-8") as f:
+                json.dump({"signalees": sorted(deja)[-20:]}, f)
+        except OSError as e:
+            logging.debug("Claude : %s non enregistré : %s", _FICHIER_ALERTES, e)
+        icone = os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png")
+        for nom, valeur, reset in nouvelles:
+            try:
+                ToastNotifier().show(
+                    icone,
+                    f"Quota Claude à {valeur:.0f} % ({nom})",
+                    f"Remise à zéro {reset}." if reset else "Garde un œil sur la consommation.",
+                )
+            except Exception as e:
+                logging.debug("Claude : notification impossible : %s", e)
+
+    @staticmethod
+    def _fmt_reset_fr(iso: str | None) -> str:
+        if not iso:
+            return ""
+        try:
+            cible = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        except ValueError:
+            return ""
+        secondes = int((cible - datetime.now(UTC)).total_seconds())
+        if secondes <= 0:
+            return ""
+        if secondes < 24 * 3600:
+            h, m = divmod(secondes // 60, 60)
+            return f"dans {h} h {m:02d}" if h else f"dans {m} min"
+        local = cible.astimezone()
+        jours = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+        return f"{jours[local.weekday()]} à {local.hour} h {local.minute:02d}"
 
     def _refresh(self) -> None:
         self._service.refresh_now()

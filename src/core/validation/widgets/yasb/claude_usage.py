@@ -46,6 +46,13 @@ class ClaudeStatusConfig(CustomBaseModel):
     poll_interval: int = Field(default=300, ge=60, le=3600)
 
 
+class ClaudeAlerteConfig(CustomBaseModel):
+    """Notification Windows quand une fenêtre d'usage (5 h ou 7 jours) dépasse le seuil."""
+
+    enabled: bool = True
+    threshold: int = Field(default=80, ge=1, le=100)
+
+
 class ClaudeUsageConfig(CustomBaseModel):
     label: str = "Claude {five_hour}%"
     label_alt: str = "Claude {seven_day}%"
@@ -53,6 +60,7 @@ class ClaudeUsageConfig(CustomBaseModel):
     cache_ttl: int = Field(default=120, ge=0, le=3600)
     token_history: ClaudeTokenHistoryConfig = ClaudeTokenHistoryConfig()
     status: ClaudeStatusConfig = ClaudeStatusConfig()
+    alert: ClaudeAlerteConfig = ClaudeAlerteConfig()
     # Popup reset line per window: "relative" -> "Resets in 4h 11m", "absolute" -> "Resets on Sat @ 6:00 AM".
     five_hour_reset_format: Literal["relative", "absolute"] = "relative"
     seven_day_reset_format: Literal["relative", "absolute"] = "absolute"
