@@ -16,7 +16,16 @@ def load_env():
     """
     env_path = get_env_path()
     if os.path.isfile(env_path):
-        if not load_dotenv(env_path):
+        # Un redémarrage hérite de l'environnement du processus précédent : on retire les
+        # variables venues d'un ancien .env qui n'y figurent plus, puis le .env fait foi.
+        from dotenv import dotenv_values
+
+        actuelles = {k for k, v in dotenv_values(env_path).items() if v is not None}
+        for cle in filter(None, os.environ.get("YASB_ENV_KEYS", "").split(",")):
+            if cle not in actuelles:
+                os.environ.pop(cle, None)
+        os.environ["YASB_ENV_KEYS"] = ",".join(sorted(actuelles))
+        if not load_dotenv(env_path, override=True):
             logging.warning("Failed to load environment variables from %s", env_path)
         else:
             logging.info("Loaded environment variables from %s", env_path)
