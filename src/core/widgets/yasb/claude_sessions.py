@@ -32,6 +32,7 @@ from core.widgets.services.claude_sessions.scanner import (
     INACTIVE,
     TRAVAILLE,
     Session,
+    _resumer,
     dossier_generique,
     scanner,
 )
@@ -278,7 +279,8 @@ class ClaudeSessionsWidget(BaseWidget):
         point = QLabel("●")
         point.setProperty("class", f"dot {s.etat}")
         haut.addWidget(point)
-        nom = QLabel(_nom(s))
+        # Nom raccourci pour ne pas passer sous l'étiquette d'état ; le nom complet est dans l'infobulle
+        nom = QLabel(_resumer(_nom(s), 30))
         nom.setProperty("class", "name")
         haut.addWidget(nom)
         haut.addStretch()
@@ -301,7 +303,7 @@ class ClaudeSessionsWidget(BaseWidget):
             bas.addWidget(bouton, 0, Qt.AlignmentFlag.AlignBottom)
         v.addLayout(bas)
         infos = [s.cwd] if s.cwd else []
-        if s.titre and _nom(s) != s.titre:
+        if s.titre:
             infos.insert(0, s.titre)
         if infos:
             set_tooltip(ligne, "\n".join(infos))

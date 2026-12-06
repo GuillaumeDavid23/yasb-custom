@@ -6,7 +6,8 @@ Les onglets ouverts par YASB gardent le nom du projet comme titre
 (``--suppressApplicationTitle``), ce qui les rend faciles à retrouver.
 
 Session pilotée à distance (Remote Control, entrée ``sdk-cli``) : elle n'a pas d'onglet ;
-on ouvre son fil sur claude.ai, lu au début de sa transcription.
+on ouvre son fil, lu au début de sa transcription, dans l'app Claude Desktop
+(lien claude://claude.ai/...) ou à défaut dans le navigateur.
 """
 
 from __future__ import annotations
@@ -117,7 +118,25 @@ def lien_distant(chemin_transcription: str) -> str:
     return ""
 
 
+def _app_claude_installee() -> bool:
+    """L'app Claude Desktop déclare le protocole claude:// à son installation."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\claude"):
+            return True
+    except OSError:
+        return False
+
+
 def ouvrir_lien(url: str) -> None:
+    """Ouvre un lien claude.ai dans l'app Claude Desktop si elle est installée, sinon dans le navigateur."""
+    if url.startswith("https://claude.ai/") and _app_claude_installee():
+        try:
+            os.startfile("claude://" + url.removeprefix("https://"))  # type: ignore[attr-defined]
+            return
+        except OSError as e:
+            logging.debug("Sessions Claude : app Claude injoignable (%s), passage par le navigateur", e)
     try:
         os.startfile(url)  # type: ignore[attr-defined]
     except OSError:
