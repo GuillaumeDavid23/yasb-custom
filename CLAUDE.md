@@ -54,6 +54,7 @@ Projets) ; seule `Hexoria\Centre` reste active.
 | Sessions Claude Code : clic vers l'onglet Windows Terminal (UI Automation) ou le fil claude.ai (session à distance), nom tiré du fil | `widgets/yasb/claude_sessions.py`, `services/claude_sessions/terminal.py` |
 | Mémoire : RAM WSL, vider le cache, arrêter WSL | `widgets/services/memoire/section.py` |
 | Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs) | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
+| Tâches : ajout et modification directement dans la liste (champ en haut, catégories en puces, Entrée pour ajouter en rafale), plus de fenêtre séparée | `widgets/yasb/todo.py` (`CompositeurTache`) |
 | Fenêtre active : menu (agrandir, réduire, copier le titre, emplacement, fermer) | `widgets/yasb/active_window.py` |
 | Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
 | Alertes : jour rouge Tempo (pastille + notification la veille), quota Claude à 80 % | `home_assistant.py`, `claude_usage.py` (`tempo-alerte.json`, `claude-alertes.json`) |

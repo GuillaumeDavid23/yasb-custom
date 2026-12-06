@@ -8,21 +8,20 @@ from collections.abc import Callable
 from functools import partial
 from typing import TypedDict, override
 
-from PyQt6.QtCore import QMimeData, QObject, QPoint, Qt, QTimer
+from PyQt6.QtCore import QEasingCurve, QEvent, QMimeData, QObject, QPoint, QPropertyAnimation, Qt, QTimer
 from PyQt6.QtGui import (
     QAction,
-    QCursor,
     QDrag,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
     QIcon,
+    QKeyEvent,
     QMouseEvent,
 )
 from PyQt6.QtWidgets import (
     QApplication,
-    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -41,8 +40,6 @@ from core.config import HOME_CONFIGURATION_DIR
 from core.utils.qobject import is_valid_qobject
 from core.utils.tooltip import set_tooltip
 from core.utils.utilities import PopupWidget, refresh_widget_style
-from core.utils.win32.bindings.user32 import GetWindowLongPtr, SetWindowLongPtr
-from core.utils.win32.constants import GWL_EXSTYLE, WS_EX_DLGMODALFRAME
 from core.utils.win32.utils import apply_qmenu_style
 from core.validation.widgets.yasb.todo import CategoryConfig, TodoConfig, TodoIconsConfig
 from core.widgets.base import BaseWidget
@@ -70,18 +67,11 @@ class TodoWidget(BaseWidget):
         self._show_alt_label = False
         self._tasks: list[Task] = []
         self._menu: PopupWidget | None = None
-        self._selected_category = "default"
-        self._category_buttons: list[tuple[str, QPushButton]] = []
         self.expanded_task_id: int | None = None
         self._show_completed = False
         self._category_filter: str | None = None
-        self._title_input: QLineEdit
-        self._desc_input: QTextEdit
-        self._task_dialog: QDialog | None = None
-        # Dialog parent that survives the menu, keeps `.todo-menu .app-dialog` selectors matching
-        self._dialog_host = QWidget(self)
-        self._dialog_host.setProperty("class", "todo-menu")
-        self._dialog_host.hide()
+        # Compositeur d'ajout et de modification intégré à la liste
+        self._compositeur: CompositeurTache | None = None
 
         self._init_container()
         self.build_widget_label(self.config.label, self.config.label_alt)
@@ -127,155 +117,55 @@ class TodoWidget(BaseWidget):
         except Exception as e:
             logging.error("Error saving tasks: %s", e)
 
-    def _add_new_task(self, dialog: QDialog) -> None:
-        title = self._title_input.text().strip()
-        description = self._desc_input.toPlainText().strip() if self._desc_input else ""
-        if not title:
+    def _enregistrer_tache(self, titre: str, description: str, categorie: str, tache_id: int | None) -> None:
+        """Ajoute ou modifie une tâche depuis le compositeur de la liste, sans fermer la fenêtre."""
+        if not titre:
             return
-        task_data: Task = {
-            "id": int(datetime.datetime.now().timestamp()),
-            "title": title,
-            "description": description,
-            "category": self._selected_category,
-            "created_at": datetime.datetime.now().isoformat(),
-            "completed": False,
-            "order": len(self._tasks),
-        }
-        self._tasks.insert(0, task_data)
+        if tache_id is None:
+            # Ids et ordres uniques même en ajoutant plusieurs tâches dans la même seconde
+            nouvel_id = int(datetime.datetime.now().timestamp())
+            if self._tasks:
+                nouvel_id = max(nouvel_id, max(t["id"] for t in self._tasks) + 1)
+            ordre = max((t.get("order", 0) for t in self._tasks), default=-1) + 1
+            task_data: Task = {
+                "id": nouvel_id,
+                "title": titre,
+                "description": description,
+                "category": categorie,
+                "created_at": datetime.datetime.now().isoformat(),
+                "completed": False,
+                "order": ordre,
+            }
+            self._tasks.insert(0, task_data)
+            self.expanded_task_id = nouvel_id
+        else:
+            for t in self._tasks:
+                if t["id"] == tache_id:
+                    t["title"] = titre
+                    t["description"] = description
+                    t["category"] = categorie
+                    break
+            self.expanded_task_id = tache_id
         self._save_tasks()
         TodoWidget.update_all()
-        dialog.accept()
-        self._show_completed = False
-        self._show_menu()
+        if self._show_completed and tache_id is None:
+            self._set_show_completed(False)
+        else:
+            self._refresh_menu_task_list()
+        self._remonter_liste()
 
-    def _edit_task(self, dialog: QDialog, task: Task) -> None:
-        title = self._title_input.text().strip()
-        description = self._desc_input.toPlainText().strip() if self._desc_input else ""
-        if not title:
+    def _remonter_liste(self) -> None:
+        """Ramène la liste en haut pour montrer la tâche ajoutée."""
+        if self._menu is None or not is_valid_qobject(self._menu):
             return
-        for t in self._tasks:
-            if t["id"] == task["id"]:
-                t["title"] = title
-                t["description"] = description
-                t["category"] = self._selected_category
-                break
-        self._save_tasks()
-        TodoWidget.update_all()
-        dialog.accept()
-        self._show_completed = False
-        self.expanded_task_id = task["id"]
-        self._show_menu()
+        zones = self._menu.findChildren(QScrollArea)
+        if zones and (barre := zones[0].verticalScrollBar()) is not None:
+            barre.setValue(0)
 
-    def _show_task_dialog(
-        self,
-        dialog_title: str,
-        save_button_text: str,
-        on_save: Callable[..., None],
-        task: Task | None = None,
-    ) -> None:
-        if is_valid_qobject(self._task_dialog) and self._task_dialog.isVisible():
-            self._task_dialog.activateWindow()
-            return
-        if self._menu is not None:
-            self._menu.hide()
-        self._selected_category = task.get("category", "default") if task else "default"
-        dialog = QDialog(self._dialog_host)
-        self._task_dialog = dialog
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.setWindowTitle(dialog_title)
-        dialog.setMinimumSize(500, 200)
-        dialog.setProperty("class", "app-dialog")
-        dialog.setWindowFlags(
-            Qt.WindowType.Dialog
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.MSWindowsFixedSizeDialogHint
-        )
-
-        dialog_layout = QVBoxLayout(dialog)
-        dialog_layout.setSpacing(0)
-        dialog_layout.setContentsMargins(0, 0, 0, 0)
-
-        content_container = QWidget()
-        content_layout = QVBoxLayout(content_container)
-        content_layout.setSpacing(0)
-        content_layout.setContentsMargins(20, 0, 20, 0)
-
-        self._title_input = QLineEdit()
-        self.widget_context_menu(self._title_input)
-        self._title_input.setPlaceholderText("Task title... (max 100 characters, required)")
-        self._title_input.setProperty("class", "title-field")
-        if task:
-            self._title_input.setText(task["title"])
-        self._title_input.textChanged.connect(lambda: self._limit_text_length("title", 100))
-        content_layout.addWidget(self._title_input)
-
-        self._desc_input = QTextEdit()
-
-        def insert_plain_text(source: QMimeData | None) -> None:
-            if source is not None:
-                self._desc_input.insertPlainText(source.text())
-
-        self._desc_input.insertFromMimeData = insert_plain_text
-        self.widget_context_menu(self._desc_input)
-        self._desc_input.setPlaceholderText("Task description... (max 500 characters)")
-        if task:
-            self._desc_input.setText(task.get("description", ""))
-        self._desc_input.textChanged.connect(lambda: self._limit_text_length("description", 500))
-        self._desc_input.setProperty("class", "desc-field")
-        content_layout.addWidget(self._desc_input)
-
-        category_container = QFrame()
-        category_layout = QHBoxLayout(category_container)
-        category_layout.setContentsMargins(0, 0, 0, 0)
-        category_container.setProperty("class", "category-container")
-        self._category_buttons = []
-        for category_name, category_config in self.config.categories.items():
-            category_btn = QPushButton(category_config.label)
-            category_btn.setProperty("class", f"category-button {category_name}")
-            category_btn.setCheckable(True)
-            category_btn.clicked.connect(partial(self._select_category, category_name))
-            category_layout.addWidget(category_btn)
-            self._category_buttons.append((category_name, category_btn))
-
-        for cat_name, btn in self._category_buttons:
-            btn.setChecked(cat_name == self._selected_category)
-
-        content_layout.addWidget(category_container)
-        dialog_layout.addWidget(content_container)
-
-        button_container = QFrame()
-        button_container.setProperty("class", "buttons-container")
-        button_layout = QHBoxLayout(button_container)
-        button_layout.setContentsMargins(0, 0, 0, 0)
-
-        cancel_button = QPushButton("Cancel")
-        cancel_button.setProperty("class", "button cancel")
-        cancel_button.clicked.connect(dialog.reject)
-        button_layout.addWidget(cancel_button)
-
-        save_button = QPushButton(save_button_text)
-        save_button.setProperty("class", "button add")
-        save_button.clicked.connect(lambda: on_save(dialog, task) if task else on_save(dialog))
-        button_layout.addWidget(save_button)
-
-        dialog_layout.addWidget(button_container)
-
-        self._title_input.setFocus()
-        dialog.adjustSize()
-        pos = QCursor.pos()
-        x = pos.x() - dialog.width() // 2
-        screen = QApplication.screenAt(pos)
-        if screen is not None:
-            area = screen.availableGeometry()
-            x = max(area.left(), min(x, area.right() - dialog.width()))
-        dialog.move(x, pos.y())
-        # Skips tiling managers to get this window.
-        hwnd = int(dialog.winId())
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_DLGMODALFRAME)
-
-        dialog.show()
+    def _compositeur_actif(self) -> CompositeurTache | None:
+        if self._compositeur is not None and is_valid_qobject(self._compositeur):
+            return self._compositeur
+        return None
 
     def _toggle_label(self):
 
@@ -369,7 +259,7 @@ class TodoWidget(BaseWidget):
 
         add_task_button = QPushButton(self.config.icons.add)
         add_task_button.setProperty("class", "add-task-button")
-        add_task_button.clicked.connect(self._show_add_task_dialog)
+        add_task_button.clicked.connect(self._basculer_compositeur)
 
         header_layout.addWidget(add_task_button, alignment=Qt.AlignmentFlag.AlignLeft)
         header_layout.addStretch()
@@ -395,6 +285,11 @@ class TodoWidget(BaseWidget):
         header_layout.addWidget(self._order_btn)
 
         main_layout.addWidget(header_container)
+
+        self._compositeur = CompositeurTache(self.config.categories, self._enregistrer_tache, self.widget_context_menu)
+        self._compositeur.setVisible(not self._show_completed)
+        self._compositeur.masquer_au_repos = self._show_completed
+        main_layout.addWidget(self._compositeur)
 
         scroll_area = QScrollArea()
         scroll_area.setViewportMargins(0, 0, -4, 0)
@@ -436,6 +331,21 @@ class TodoWidget(BaseWidget):
             offset_top=self.config.menu.offset_top,
         )
         self._menu.show()
+        if not self._show_completed:
+            # Le curseur attend dans le champ : on ouvre, on tape, Entrée.
+            QTimer.singleShot(0, self._compositeur.donner_focus)
+
+    def _basculer_compositeur(self) -> None:
+        compositeur = self._compositeur_actif()
+        if compositeur is None:
+            return
+        if self._show_completed:
+            self._set_show_completed(False)
+            compositeur.ouvrir()
+        elif compositeur.est_deploye():
+            compositeur.reinitialiser()
+        else:
+            compositeur.ouvrir()
 
     def _show_sort_menu(self):
         menu = QMenu(self._order_btn.window())
@@ -507,6 +417,11 @@ class TodoWidget(BaseWidget):
         self._completed_btn.setChecked(show_completed)
         if show_completed:
             self.expanded_task_id = None  # Collapse all when switching to completed
+        if (compositeur := self._compositeur_actif()) is not None:
+            compositeur.masquer_au_repos = show_completed
+            if show_completed:
+                compositeur.reinitialiser()
+            compositeur.setVisible(not show_completed)
         self._refresh_menu_task_list()
 
     def _refresh_task_list(self, layout: QLayout, tasks: list[Task] | None = None) -> None:
@@ -534,11 +449,8 @@ class TodoWidget(BaseWidget):
                 category_label = f" in <b>{cat_conf.label if cat_conf else cat_key}</b>"
 
             if not self._show_completed:
-                msg = (
-                    f"No tasks{category_label} yet.<br>Click <b>New Task</b> to create your first task!"
-                    if not category_label
-                    else f"No tasks{category_label}.<br>Click <b>New Task</b> to create your first task!"
-                )
+                categorie_fr = category_label.replace(" in ", " dans ", 1)
+                msg = f"Aucune tâche{categorie_fr}.<br>Écris la première dans le champ juste au-dessus."
             else:
                 msg = f"No completed tasks{category_label} yet."
 
@@ -576,13 +488,13 @@ class TodoWidget(BaseWidget):
         self.expanded_task_id = task_id
         self._refresh_menu_task_list()
 
-    def _show_add_task_dialog(self) -> None:
-        self._show_task_dialog(dialog_title="Add New Task", save_button_text="Add Task", on_save=self._add_new_task)
-
     def _show_edit_task_dialog(self, task: Task) -> None:
-        self._show_task_dialog(
-            dialog_title="Edit Task", save_button_text="Save Changes", on_save=self._edit_task, task=task
-        )
+        compositeur = self._compositeur_actif()
+        if compositeur is None:
+            return
+        compositeur.setVisible(True)
+        compositeur.modifier(task)
+        self._remonter_liste()
 
     def widget_context_menu(self, widget: QLineEdit | QTextEdit) -> None:
         def show_custom_menu(point: QPoint) -> None:
@@ -601,26 +513,6 @@ class TodoWidget(BaseWidget):
 
         widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         widget.customContextMenuRequested.connect(show_custom_menu)
-
-    def _limit_text_length(self, field: str, max_length: int) -> None:
-        """Limit the text length for title or description fields."""
-        if field == "title":
-            text = self._title_input.text()
-            if len(text) > max_length:
-                self._title_input.blockSignals(True)
-                self._title_input.setText(text[:max_length])
-                self._title_input.blockSignals(False)
-        elif field == "description":
-            text = self._desc_input.toPlainText()
-            if len(text) > max_length:
-                self._desc_input.blockSignals(True)
-                self._desc_input.setPlainText(text[:max_length])
-                self._desc_input.blockSignals(False)
-
-    def _select_category(self, category_name: str) -> None:
-        self._selected_category = category_name
-        for cat_name, btn in self._category_buttons:
-            btn.setChecked(cat_name == category_name)
 
     def _add_task_to_menu(self, task: Task, layout: QLayout, completed: bool = False) -> None:
         container = TaskFrame(
@@ -953,3 +845,372 @@ class TaskFrame(QFrame):
         if source_id is not None and source_id != target_id:
             self._reorder_callback(source_id, target_id)
         a0.acceptProposedAction()
+
+
+# Couleur de chaque catégorie connue, les autres prennent l'accent
+COULEURS_CATEGORIES = {
+    "default": "#9b8cff",
+    "urgent": "#ff583b",
+    "important": "#ff2600",
+    "soon": "#7fffd4",
+    "today": "#f9e2af",
+}
+ACCENT = "#9b8cff"
+TITRE_MAX = 100
+DESCRIPTION_MAX = 500
+HAUTEUR_LIBRE = 16777215
+
+
+def _style_compositeur(categories: dict[str, CategoryConfig]) -> str:
+    puces = "\n".join(
+        f"""
+        QPushButton#puce_{cle} {{ color: {COULEURS_CATEGORIES.get(cle, ACCENT)}; }}
+        QPushButton#puce_{cle}:checked {{
+            background: {COULEURS_CATEGORIES.get(cle, ACCENT)}; color: #15151b;
+            border-color: {COULEURS_CATEGORIES.get(cle, ACCENT)};
+        }}"""
+        for cle in categories
+    )
+    return f"""
+        QFrame#compositeur {{
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            margin: 0 12px 10px 12px;
+        }}
+        QFrame#compositeur[deploye="true"] {{
+            background: rgba(155, 140, 255, 0.08);
+            border-color: rgba(155, 140, 255, 0.55);
+        }}
+        QFrame#compositeur[edition="true"] {{
+            border-color: #f9e2af;
+        }}
+        QWidget#compositeurExtras, QFrame#compositeur QLabel {{ background: transparent; }}
+        QLabel#compositeurMode {{
+            color: #f9e2af; font-family: 'Segoe UI'; font-size: 11px; font-weight: 700;
+            padding: 8px 10px 0 12px;
+        }}
+        QLineEdit#compositeurTitre {{
+            background: transparent; border: none; color: #ebebeb;
+            font-family: 'Segoe UI'; font-size: 13px; font-weight: 600;
+            padding: 9px 4px 9px 12px; min-height: 18px;
+            selection-background-color: {ACCENT};
+        }}
+        QPushButton#compositeurValider {{
+            background: {ACCENT}; color: #15151b; border: none; border-radius: 13px;
+            font-family: 'Segoe UI'; font-size: 12px; font-weight: 700;
+            min-height: 26px; max-height: 26px; padding: 0 12px; margin: 0 6px 0 0;
+        }}
+        QPushButton#compositeurValider:hover {{ background: #b2a6ff; }}
+        QPushButton#compositeurValider:disabled {{ background: rgba(255, 255, 255, 0.08); color: #7e7f88; }}
+        QTextEdit#compositeurDescription {{
+            background: rgba(0, 0, 0, 0.18); border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 6px; color: #d4d4dc;
+            font-family: 'Segoe UI'; font-size: 12px; padding: 4px 6px;
+            min-height: 56px; max-height: 56px; margin: 0 12px 0 12px;
+            selection-background-color: {ACCENT};
+        }}
+        QTextEdit#compositeurDescription:focus {{ border-color: rgba(155, 140, 255, 0.6); }}
+        QPushButton[puce="true"] {{
+            background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 11px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 700;
+            min-height: 22px; max-height: 22px; padding: 0 7px;
+        }}
+        QPushButton[puce="true"]:hover {{ background: rgba(255, 255, 255, 0.12); }}
+        {puces}
+        QPushButton#compositeurLien {{
+            background: transparent; border: none; color: #a7a8b3;
+            font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; padding: 2px 4px;
+        }}
+        QPushButton#compositeurLien:hover {{ color: #ebebeb; }}
+        QLabel#compositeurAide, QLabel#compositeurCompteur {{
+            color: #7e7f88; font-family: 'Segoe UI'; font-size: 10px; font-weight: 600;
+        }}
+        QLabel#compositeurCompteur[limite="true"] {{ color: #ff583b; }}
+    """
+
+
+class CompositeurTache(QFrame):
+    """Champ d'ajout rapide en haut de la liste : on tape, Entrée, la tâche apparaît.
+
+    Il se déploie (catégories, description) dès qu'on écrit ou qu'on clique dedans,
+    et sert aussi à modifier une tâche existante sans quitter la liste.
+    """
+
+    def __init__(
+        self,
+        categories: dict[str, CategoryConfig],
+        enregistrer: Callable[[str, str, str, int | None], None],
+        menu_contextuel: Callable[[QLineEdit | QTextEdit], None],
+    ) -> None:
+        super().__init__()
+        self.setObjectName("compositeur")
+        self.setStyleSheet(_style_compositeur(categories))
+        self._enregistrer = enregistrer
+        self._categories = categories
+        self._categorie = "default" if "default" in categories else next(iter(categories), "default")
+        self._tache_id: int | None = None
+        self._deploye = False
+        # Onglet « Terminées » : le compositeur n'apparaît que le temps d'une modification
+        self.masquer_au_repos = False
+
+        disposition = QVBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 0)
+        disposition.setSpacing(0)
+
+        self._mode = QLabel("Modifier la tâche")
+        self._mode.setObjectName("compositeurMode")
+        self._mode.hide()
+        disposition.addWidget(self._mode)
+
+        ligne = QHBoxLayout()
+        ligne.setContentsMargins(0, 0, 0, 0)
+        ligne.setSpacing(0)
+        self._titre = QLineEdit()
+        self._titre.setObjectName("compositeurTitre")
+        self._titre.setPlaceholderText("Ajouter une tâche…")
+        self._titre.setMaxLength(TITRE_MAX)
+        menu_contextuel(self._titre)
+        self._titre.textChanged.connect(self._titre_modifie)
+        self._titre.returnPressed.connect(self._valider)
+        self._titre.installEventFilter(self)
+        ligne.addWidget(self._titre, 1)
+
+        self._bouton_valider = QPushButton("Ajouter")
+        self._bouton_valider.setObjectName("compositeurValider")
+        self._bouton_valider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._bouton_valider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._bouton_valider.clicked.connect(self._valider)
+        self._bouton_valider.setEnabled(False)
+        self._bouton_valider.hide()
+        ligne.addWidget(self._bouton_valider)
+        disposition.addLayout(ligne)
+
+        # Partie dépliante : description, catégories, raccourcis
+        self._extras = QWidget()
+        self._extras.setObjectName("compositeurExtras")
+        self._extras.setMaximumHeight(0)
+        extras = QVBoxLayout(self._extras)
+        extras.setContentsMargins(0, 0, 0, 8)
+        extras.setSpacing(8)
+
+        self._description = QTextEdit()
+        self._description.setObjectName("compositeurDescription")
+        self._description.setPlaceholderText("Détails, lien… (500 caractères max.)")
+        self._description.setAcceptRichText(False)
+        menu_contextuel(self._description)
+        self._description.textChanged.connect(self._description_modifiee)
+        self._description.installEventFilter(self)
+        self._description.hide()
+        extras.addWidget(self._description)
+
+        ligne_puces = QHBoxLayout()
+        ligne_puces.setContentsMargins(12, 0, 12, 0)
+        ligne_puces.setSpacing(4)
+        self._puces: dict[str, QPushButton] = {}
+        for cle, conf in categories.items():
+            puce = QPushButton(conf.label)
+            puce.setObjectName(f"puce_{cle}")
+            puce.setProperty("puce", True)
+            puce.setCheckable(True)
+            puce.setCursor(Qt.CursorShape.PointingHandCursor)
+            puce.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            puce.clicked.connect(partial(self._choisir_categorie, cle))
+            ligne_puces.addWidget(puce)
+            self._puces[cle] = puce
+        ligne_puces.addStretch()
+        extras.addLayout(ligne_puces)
+
+        ligne_bas = QHBoxLayout()
+        ligne_bas.setContentsMargins(8, 0, 12, 0)
+        ligne_bas.setSpacing(6)
+        self._lien_description = QPushButton("+ Description")
+        self._lien_description.setObjectName("compositeurLien")
+        self._lien_description.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._lien_description.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._lien_description.clicked.connect(self._basculer_description)
+        ligne_bas.addWidget(self._lien_description)
+        self._lien_annuler = QPushButton("Annuler")
+        self._lien_annuler.setObjectName("compositeurLien")
+        self._lien_annuler.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._lien_annuler.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._lien_annuler.clicked.connect(self.reinitialiser)
+        ligne_bas.addWidget(self._lien_annuler)
+        ligne_bas.addStretch()
+        self._compteur = QLabel("")
+        self._compteur.setObjectName("compositeurCompteur")
+        ligne_bas.addWidget(self._compteur)
+        self._aide = QLabel("Entrée pour ajouter, Échap pour fermer")
+        self._aide.setObjectName("compositeurAide")
+        ligne_bas.addWidget(self._aide)
+        extras.addLayout(ligne_bas)
+        disposition.addWidget(self._extras)
+
+        self._animation = QPropertyAnimation(self._extras, b"maximumHeight", self)
+        self._animation.setDuration(170)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.finished.connect(self._fin_animation)
+
+        self._marquer_categorie()
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.focusChanged.connect(self._focus_change)
+
+    # États
+
+    def est_deploye(self) -> bool:
+        return self._deploye
+
+    def donner_focus(self) -> None:
+        if is_valid_qobject(self._titre) and self.isVisible():
+            self._titre.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def ouvrir(self) -> None:
+        self.donner_focus()
+        self._deployer(True)
+
+    def modifier(self, tache: Task) -> None:
+        self._tache_id = tache["id"]
+        self._titre.setText(tache["title"])
+        self._description.setPlainText(tache.get("description", ""))
+        self._categorie = tache.get("category", "default")
+        self._marquer_categorie()
+        self._afficher_description(bool(tache.get("description")))
+        self.ouvrir()
+        self._titre.selectAll()
+
+    def reinitialiser(self) -> None:
+        self._tache_id = None
+        self._titre.clear()
+        self._description.clear()
+        self._afficher_description(False)
+        self._deployer(False)
+        if self.masquer_au_repos:
+            self.hide()
+
+    def _deployer(self, deploye: bool) -> None:
+        edition = self._tache_id is not None
+        self._mode.setVisible(edition)
+        self._bouton_valider.setText("Enregistrer" if edition else "Ajouter")
+        self._aide.setText(
+            "Entrée pour enregistrer, Échap pour annuler" if edition else "Entrée pour ajouter, Échap pour fermer"
+        )
+        self._lien_annuler.setVisible(edition)
+        self._bouton_valider.setVisible(deploye)
+        self.setProperty("edition", edition)
+        if deploye != self._deploye:
+            self._deploye = deploye
+            self.setProperty("deploye", deploye)
+            self._animation.stop()
+            self._animation.setStartValue(self._extras.height() if self._extras.isVisible() else 0)
+            self._animation.setEndValue(self._extras.sizeHint().height() if deploye else 0)
+            self._animation.start()
+        refresh_widget_style(self)
+
+    def _fin_animation(self) -> None:
+        # Une fois ouvert, la zone suit son contenu (description affichée ou non)
+        if self._deploye:
+            self._extras.setMaximumHeight(HAUTEUR_LIBRE)
+
+    def _afficher_description(self, visible: bool) -> None:
+        self._description.setVisible(visible)
+        self._lien_description.setText("- Description" if visible else "+ Description")
+
+    # Réactions
+
+    def _titre_modifie(self, texte: str) -> None:
+        self._bouton_valider.setEnabled(bool(texte.strip()))
+        self._maj_compteur()
+        if texte and not self._deploye:
+            self._deployer(True)
+
+    def _description_modifiee(self) -> None:
+        texte = self._description.toPlainText()
+        if len(texte) > DESCRIPTION_MAX:
+            curseur = self._description.textCursor()
+            self._description.blockSignals(True)
+            self._description.setPlainText(texte[:DESCRIPTION_MAX])
+            self._description.blockSignals(False)
+            curseur.setPosition(DESCRIPTION_MAX)
+            self._description.setTextCursor(curseur)
+        self._maj_compteur()
+
+    def _maj_compteur(self) -> None:
+        titre = len(self._titre.text())
+        description = len(self._description.toPlainText())
+        texte = ""
+        limite = False
+        if titre >= TITRE_MAX * 0.8:
+            texte = f"{titre}/{TITRE_MAX}"
+            limite = titre >= TITRE_MAX
+        elif description >= DESCRIPTION_MAX * 0.8:
+            texte = f"{description}/{DESCRIPTION_MAX}"
+            limite = description >= DESCRIPTION_MAX
+        self._compteur.setText(texte)
+        self._compteur.setVisible(bool(texte))
+        self._aide.setVisible(not texte)
+        self._compteur.setProperty("limite", limite)
+        refresh_widget_style(self._compteur)
+
+    def _choisir_categorie(self, cle: str, _coche: bool = False) -> None:
+        self._categorie = cle
+        self._marquer_categorie()
+        self._titre.setFocus()
+
+    def _marquer_categorie(self) -> None:
+        for cle, puce in self._puces.items():
+            puce.setChecked(cle == self._categorie)
+
+    def _basculer_description(self) -> None:
+        visible = not self._description.isVisible()
+        self._afficher_description(visible)
+        (self._description if visible else self._titre).setFocus()
+
+    def _valider(self) -> None:
+        titre = self._titre.text().strip()
+        if not titre:
+            return
+        description = self._description.toPlainText().strip()
+        tache_id = self._tache_id
+        self._enregistrer(titre, description, self._categorie, tache_id)
+        if not is_valid_qobject(self):
+            return
+        if tache_id is not None:
+            self.reinitialiser()
+        else:
+            # Saisie en rafale : le champ se vide, la catégorie reste, le curseur aussi
+            self._titre.clear()
+            self._description.clear()
+            self._afficher_description(False)
+            self._titre.setFocus()
+
+    def _focus_change(self, _ancien: QWidget | None, nouveau: QWidget | None) -> None:
+        try:
+            if not self._deploye or self._tache_id is not None or self._titre.text():
+                return
+            if nouveau is not None and (nouveau is self or self.isAncestorOf(nouveau)):
+                return
+            # Le focus est parti ailleurs et rien n'est saisi : on replie
+            self._deployer(False)
+        except RuntimeError:
+            pass
+
+    @override
+    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
+        if a1 is not None:
+            if a1.type() == QEvent.Type.MouseButtonPress and a0 is self._titre and not self._deploye:
+                self._deployer(True)
+            elif a1.type() == QEvent.Type.KeyPress and isinstance(a1, QKeyEvent):
+                touche = a1.key()
+                if touche == Qt.Key.Key_Escape and (self._deploye or self._titre.text()):
+                    self.reinitialiser()
+                    self._titre.setFocus()
+                    return True
+                if (
+                    a0 is self._description
+                    and touche in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                    and a1.modifiers() & Qt.KeyboardModifier.ControlModifier
+                ):
+                    self._valider()
+                    return True
+        return super().eventFilter(a0, a1)
