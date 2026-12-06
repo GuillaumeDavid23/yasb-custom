@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -43,6 +44,27 @@ _ACTIONS = {
 _TEMPO = {"blue": ("Bleu", "bleu"), "white": ("Blanc", "blanc"), "red": ("Rouge", "rouge")}
 # Date du dernier jour rouge annoncé : survit aux redémarrages du mode dev
 _FICHIER_TEMPO = os.path.join(DEFAULT_CONFIG_DIRECTORY, "tempo-alerte.json")
+
+# Navigateur Zen, pour ouvrir Home Assistant depuis la fenêtre Maison
+_ZEN = [
+    os.path.expandvars(r"%ProgramFiles%\Zen Browser\zen.exe"),
+    os.path.expandvars(r"%LOCALAPPDATA%\Programs\Zen Browser\zen.exe"),
+]
+
+
+def _ouvrir_home_assistant() -> None:
+    """Ouvre Home Assistant dans Zen, ou dans le navigateur par défaut si Zen est absent."""
+    url = os.environ.get("HA_URL", "").rstrip("/")
+    if not url:
+        return
+    zen = next((c for c in _ZEN if os.path.isfile(c)), "")
+    try:
+        if zen:
+            subprocess.Popen([zen, url], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.startfile(url)  # type: ignore[attr-defined]
+    except OSError as e:
+        logging.warning("Maison : ouverture de Home Assistant impossible : %s", e)
 
 
 def _nombre(v: Any, decimales: int = 1, unite: str = "") -> str:
@@ -517,6 +539,14 @@ class MaisonWidget(_BaseHa):
         v.addLayout(g)
         return f
 
+    def _ouvrir_ha(self) -> None:
+        _ouvrir_home_assistant()
+        if self._menu is not None:
+            try:
+                self._menu.hide()
+            except RuntimeError:
+                pass
+
     def _remplir(self) -> None:
         layout = self._vider_menu()
         if layout is None:
@@ -526,7 +556,17 @@ class MaisonWidget(_BaseHa):
         action = a.get("hvac_action") or ""
         alarme = self._etats.get(self.config.alarme) if self.config.alarme else None
         droite_entete = _ACTIONS.get(action, "")
-        layout.addWidget(self._entete("Maison", droite_entete, f"summary {action}"))
+        entete = self._entete("Maison", droite_entete, f"summary {action}")
+        if configure():
+            lien = QPushButton("\ue774  Ouvrir Home Assistant")
+            lien.setProperty("class", "open-ha")
+            lien.setCursor(Qt.CursorShape.PointingHandCursor)
+            set_tooltip(lien, "Ouvrir Home Assistant dans Zen")
+            lien.clicked.connect(self._ouvrir_ha)
+            entete_layout = entete.layout()
+            if entete_layout is not None:
+                entete_layout.insertWidget(1, lien)
+        layout.addWidget(entete)
         if not configure():
             self._non_configure(layout)
             return
