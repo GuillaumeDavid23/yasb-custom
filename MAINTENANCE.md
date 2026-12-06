@@ -14,8 +14,8 @@ La base officielle actuelle est notée dans `.fork/base-officielle`.
 
 ## Au quotidien : le mode dev
 
-YASB tourne sur le PC depuis `Documents\Dev\yasb-custom`, lancé par le raccourci
-« YASB (dev) » du dossier Démarrage. Réglages dans `~/.config/yasb/.env` :
+YASB tourne sur le PC depuis `Documents\Dev\yasb-custom`, lancé par la tâche
+planifiée « YASB (dev) » à l'ouverture de session. Réglages dans `~/.config/yasb/.env` :
 
 | Variable | Effet |
 |---|---|
@@ -67,8 +67,8 @@ Onglet **Actions > Version française (installateur) > Run workflow**. La releas
 `fr-N` contient `yasb-fr-x64.msi`. Une version installée cherche ses mises à jour dans
 les releases du fork, jamais dans l'officiel (canal `fr-N`).
 
-Pour revenir à une version installée : installer le .msi, puis supprimer le raccourci
-« YASB (dev) » du dossier Démarrage.
+Pour revenir à une version installée : installer le .msi, puis supprimer la tâche
+planifiée « YASB (dev) » (`Unregister-ScheduledTask "YASB (dev)"`).
 
 ## Revenir en arrière
 

@@ -32,8 +32,13 @@ nouvelle conversation reprenne sans rien perdre. L'entretien du fork est dans
 | Rainmeter | `Documents\Rainmeter\Skins\Hexoria` |
 | Projets WSL | `\\wsl.localhost\Ubuntu\home\volkyrias\project\<nom>` |
 
-Lancement : raccourci « YASB (dev) » dans Démarrage (`.venv` + `pythonw main.py`,
-Python 3.14). Les fenêtres YASB appartiennent à `pythonw.exe`.
+Lancement : tâche planifiée « YASB (dev) » à l'ouverture de session (`.venv` +
+`pythonw main.py`, Python 3.14), 5 s après la connexion. Le dossier Démarrage n'est plus
+utilisé pour YASB : Windows y retarde les programmes d'environ 1 min 40, ce qui faisait
+croire que YASB ne démarrait pas. Les anciens raccourcis (YASB (dev), YASB installé, bulle
+Hexa) sont rangés dans `.config\yasb\demarrage-retire`. Les fenêtres YASB appartiennent à
+`pythonw.exe`. La skin Rainmeter `Hexoria\Projets` est désactivée (remplacée par le widget
+Projets) ; seule `Hexoria\Centre` reste active.
 
 ## Ce que le fork ajoute
 
