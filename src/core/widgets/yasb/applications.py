@@ -43,6 +43,11 @@ class ApplicationsWidget(BaseWidget):
         self.config = config
 
         self._labels: list[ClickableLabel] = []
+        # Glisser-déposer en direct : ordre de départ (pour annuler), animations de
+        # glissement en cours et centre final de chaque icône (sans l'animation)
+        self._ordre_initial: list[ClickableLabel] | None = None
+        self._anims_place: dict[QWidget, QPropertyAnimation] = {}
+        self._centres: dict[ClickableLabel, int] = {}
 
         # Construct container
         self._init_container()
@@ -151,43 +156,109 @@ class ApplicationsWidget(BaseWidget):
 
     # ----- glisser-déposer -----
 
-    def _index_depot(self, x: int) -> int:
-        visibles = [lab for lab in self._labels if lab.container is not None and lab.container.isVisible()]
+    def _visibles(self) -> list[ClickableLabel]:
+        return [lab for lab in self._labels if lab.container is not None and not lab.container.isHidden()]
+
+    def _noter_centres(self) -> None:
+        self._centres = {
+            lab: lab.container.mapTo(self, QPoint(lab.container.width() // 2, 0)).x()
+            for lab in self._visibles()
+            if lab.container is not None
+        }
+
+    def _reordonner_anime(self, ordre: list[ClickableLabel]) -> None:
+        """Applique un nouvel ordre : chaque icône glisse de sa place actuelle vers la nouvelle."""
+        if ordre == self._labels:
+            return
+        visibles = self._visibles()
+        # place affichée en ce moment (y compris au milieu d'un glissement)
+        avant = {lab: lab.container.pos() for lab in visibles if lab.container is not None}
+        for anim in self._anims_place.values():
+            anim.stop()
+        self._labels = ordre
+        self._replacer()
+        self._widget_container_layout.activate()
+        self._noter_centres()
         for lab in visibles:
-            centre = lab.mapTo(self, QPoint(lab.width() // 2, 0)).x()
-            if x < centre:
-                return self._labels.index(lab)
-        return len(self._labels)
+            conteneur = lab.container
+            if conteneur is None:
+                continue
+            depart, arrivee = avant[lab], conteneur.pos()
+            if depart == arrivee:
+                continue
+            anim = self._anims_place.get(conteneur)
+            if anim is None:
+                anim = QPropertyAnimation(conteneur, b"pos", self)
+                anim.setDuration(220)
+                anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+                self._anims_place[conteneur] = anim
+            conteneur.move(depart)
+            anim.setStartValue(depart)
+            anim.setEndValue(arrivee)
+            anim.start()
+
+    def _source_valide(self, evenement) -> ClickableLabel | None:
+        if evenement is None:
+            return None
+        source = evenement.source()
+        if isinstance(source, ClickableLabel) and source in self._labels:
+            return source
+        return None
 
     @override
     def dragEnterEvent(self, a0: QDragEnterEvent | None) -> None:
-        if a0 is not None and a0.mimeData() is not None and a0.mimeData().hasFormat(_MIME):
-            source = a0.source()
-            if isinstance(source, ClickableLabel) and source in self._labels:
-                a0.acceptProposedAction()
-                return
-        if a0 is not None:
+        if a0 is None:
+            return
+        source = self._source_valide(a0)
+        if source is None or a0.mimeData() is None or not a0.mimeData().hasFormat(_MIME):
             a0.ignore()
+            return
+        if self._ordre_initial is None:
+            self._ordre_initial = list(self._labels)
+            self._noter_centres()
+        a0.acceptProposedAction()
 
     @override
     def dragMoveEvent(self, a0) -> None:
-        if a0 is not None and isinstance(a0.source(), ClickableLabel) and a0.source() in self._labels:
-            a0.acceptProposedAction()
+        source = self._source_valide(a0)
+        if source is None:
+            return
+        a0.acceptProposedAction()
+        # Les autres icônes s'écartent en direct pour laisser la place sous le curseur
+        x = int(a0.position().x())
+        autres = [lab for lab in self._visibles() if lab is not source]
+        rang = sum(1 for lab in autres if self._centres.get(lab, 0) < x)
+        ordre = [lab for lab in self._labels if lab is not source]
+        if rang < len(autres):
+            ordre.insert(ordre.index(autres[rang]), source)
+        else:
+            ordre.append(source)
+        self._reordonner_anime(ordre)
+
+    @override
+    def dragLeaveEvent(self, a0) -> None:
+        # Hors du dock : chaque icône revient à sa place de départ
+        self.annuler_glisser()
 
     @override
     def dropEvent(self, a0: QDropEvent | None) -> None:
         if a0 is None:
             return
-        source = a0.source()
-        if not isinstance(source, ClickableLabel) or source not in self._labels:
+        if self._source_valide(a0) is None:
             a0.ignore()
             return
-        cible = self._index_depot(int(a0.position().x()))
-        actuel = self._labels.index(source)
-        if cible > actuel:
-            cible -= 1
-        self.deplacer(source, cible)
+        # L'ordre est déjà en place depuis le survol : il ne reste qu'à l'enregistrer
+        self._ordre_initial = None
+        self._enregistrer()
         a0.acceptProposedAction()
+
+    def annuler_glisser(self) -> None:
+        if self._ordre_initial is not None:
+            self._reordonner_anime(self._ordre_initial)
+
+    def fin_glisser(self) -> None:
+        self.annuler_glisser()
+        self._ordre_initial = None
 
     # ----- effet dock -----
 
@@ -234,6 +305,8 @@ class ClickableLabel(QLabel):
         self._saut = 0.0
         self._anim_echelle: QPropertyAnimation | None = None
         self._anim_saut: QPropertyAnimation | None = None
+        # Pendant le glisser, l'icône quitte sa place : seul un emplacement vide reste
+        self._en_vol = False
 
     def set_dock_icon(self, pixmap: QPixmap, taille: int, zoom: float) -> None:
         dpr = self.devicePixelRatioF() or 1.0
@@ -283,6 +356,8 @@ class ClickableLabel(QLabel):
 
     @override
     def paintEvent(self, a0) -> None:
+        if self._en_vol:
+            return
         if self._source is None:
             super().paintEvent(a0)
             return
@@ -344,7 +419,25 @@ class ClickableLabel(QLabel):
             glisser.setHotSpot(QPoint(image.width() // 2, image.height() // 2))
         elif self.pixmap() is not None and not self.pixmap().isNull():
             glisser.setPixmap(self.pixmap())
-        glisser.exec(Qt.DropAction.MoveAction)
+        self._en_vol = True
+        self.update()
+        try:
+            glisser.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._en_vol = False
+            if self.parent_widget is not None:
+                # Lâcher hors du dock ou Échap : retour à l'ordre de départ
+                self.parent_widget.fin_glisser()
+            if self._anim_echelle is not None:
+                # L'icône se pose dans son emplacement avec un petit rebond
+                self._echelle = 0.6
+                self._anim_echelle.setEasingCurve(QEasingCurve.Type.OutBack)
+                self.animer_echelle(1.0)
+                QTimer.singleShot(
+                    self._anim_echelle.duration() + 20,
+                    lambda: self._anim_echelle and self._anim_echelle.setEasingCurve(QEasingCurve.Type.OutCubic),
+                )
+            self.update()
 
     @override
     def mouseReleaseEvent(self, ev: QMouseEvent | None) -> None:
