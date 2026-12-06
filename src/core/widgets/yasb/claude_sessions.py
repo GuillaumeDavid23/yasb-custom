@@ -3,6 +3,9 @@
 Le libellé accepte {actives}, {travaille}, {attend}, {total}. Une notification Windows part
 quand une session passe de « travaille » à « attend » (Claude a fini) ou à « autorisation ».
 Une session inactive peut être reprise d'un clic (claude --continue dans son dossier WSL).
+Un clic sur une session mène à elle : son onglet Windows Terminal, ou son fil sur claude.ai
+pour une session pilotée à distance. Une session lancée depuis la racine des projets est
+nommée d'après son fil (ou sa première demande) plutôt que d'après ce dossier.
 """
 
 from __future__ import annotations
@@ -29,8 +32,10 @@ from core.widgets.services.claude_sessions.scanner import (
     INACTIVE,
     TRAVAILLE,
     Session,
+    dossier_generique,
     scanner,
 )
+from core.widgets.services.claude_sessions.terminal import aller_a_l_onglet, lien_distant, ouvrir_lien
 from settings import SCRIPT_PATH
 
 _LIBELLES = {
@@ -135,7 +140,8 @@ class ClaudeSessionsWidget(BaseWidget):
             if avant != TRAVAILLE or s.etat not in (ATTEND, AUTORISATION):
                 continue
             try:
-                titre = f"Claude a fini : {s.projet}" if s.etat == ATTEND else f"{s.projet} : autorisation demandée"
+                nom = _nom(s)
+                titre = f"Claude a fini : {nom}" if s.etat == ATTEND else f"{nom} : autorisation demandée"
                 ToastNotifier().show(self._icone, titre, s.extrait or _LIBELLES[s.etat])
             except Exception as e:
                 logging.debug("Sessions Claude : notification impossible : %s", e)
@@ -272,7 +278,7 @@ class ClaudeSessionsWidget(BaseWidget):
         point = QLabel("●")
         point.setProperty("class", f"dot {s.etat}")
         haut.addWidget(point)
-        nom = QLabel(s.projet)
+        nom = QLabel(_nom(s))
         nom.setProperty("class", "name")
         haut.addWidget(nom)
         haut.addStretch()
@@ -294,8 +300,11 @@ class ClaudeSessionsWidget(BaseWidget):
             bouton.clicked.connect(lambda _=False, cwd=s.cwd: self._reprendre(cwd))
             bas.addWidget(bouton, 0, Qt.AlignmentFlag.AlignBottom)
         v.addLayout(bas)
-        if s.cwd:
-            set_tooltip(ligne, s.cwd)
+        infos = [s.cwd] if s.cwd else []
+        if s.titre and _nom(s) != s.titre:
+            infos.insert(0, s.titre)
+        if infos:
+            set_tooltip(ligne, "\n".join(infos))
         return ligne
 
     def _distro(self) -> str:
@@ -304,6 +313,23 @@ class ClaudeSessionsWidget(BaseWidget):
         racine = os.environ.get("CLAUDE_CONFIG_DIR", "")
         m = re.match(r"^\\\\wsl(?:\.localhost|\$)\\([^\\]+)\\", racine, re.IGNORECASE)
         return m.group(1) if m else ""
+
+    def _aller_a(self, s: Session) -> None:
+        """Mène à la session : son fil sur claude.ai, sinon son onglet de terminal."""
+        if s.distante:
+            ouvrir_lien(lien_distant(s.chemin) or "https://claude.ai/code")
+        elif not aller_a_l_onglet(s.projet, s.cwd):
+            if s.etat == INACTIVE and s.cwd.startswith("/"):
+                self._reprendre(s.cwd)
+                return
+            logging.info("Sessions Claude : aucun onglet de terminal trouvé pour %s", s.projet)
+            return
+        if self._menu is not None:
+            try:
+                self._menu.hide()
+            except RuntimeError:
+                pass
+            self._menu = None
 
     def _reprendre(self, cwd: str) -> None:
         """Rouvre la dernière conversation du projet dans un nouvel onglet Windows Terminal."""
@@ -315,7 +341,7 @@ class ClaudeSessionsWidget(BaseWidget):
         )
         try:
             subprocess.Popen(
-                ["wt.exe", "-w", "0", "new-tab", "--title", os.path.basename(cwd)] + wsl,
+                ["wt.exe", "-w", "0", "new-tab", "--title", os.path.basename(cwd), "--suppressApplicationTitle"] + wsl,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError:
@@ -325,7 +351,7 @@ class ClaudeSessionsWidget(BaseWidget):
 
 
 class _LigneSession(QFrame):
-    """Ligne cliquable : un clic ouvre le dossier du projet dans l'Explorateur."""
+    """Ligne cliquable : un clic mène à la session (onglet de terminal ou fil claude.ai)."""
 
     def __init__(self, session: Session, parent_widget: ClaudeSessionsWidget):
         super().__init__()
@@ -337,14 +363,11 @@ class _LigneSession(QFrame):
     def mouseReleaseEvent(self, a0: QMouseEvent | None) -> None:
         if a0 is None or a0.button() != Qt.MouseButton.LeftButton:
             return
-        cwd = self._session.cwd
-        distro = self._parent_widget._distro()
-        if cwd.startswith("/") and distro:
-            chemin = "\\\\wsl.localhost\\" + distro + cwd.replace("/", "\\")
-        else:
-            chemin = cwd
-        if chemin:
-            try:
-                os.startfile(chemin)  # type: ignore[attr-defined]
-            except OSError as e:
-                logging.warning("Sessions Claude : impossible d'ouvrir %s : %s", chemin, e)
+        self._parent_widget._aller_a(self._session)
+
+
+def _nom(s: Session) -> str:
+    """Nom affiché : le fil quand la session tourne depuis un dossier qui ne dit rien du projet."""
+    if s.titre and (not s.cwd or dossier_generique(s.cwd)):
+        return s.titre
+    return s.projet

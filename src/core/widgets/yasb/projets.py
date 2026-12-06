@@ -537,7 +537,8 @@ class ProjetsWidget(BaseWidget):
                 ]
                 try:
                     subprocess.Popen(
-                        ["wt.exe", "-w", "0", "new-tab", "--title", p.nom] + wsl, creationflags=_PAS_DE_FENETRE
+                        ["wt.exe", "-w", "0", "new-tab", "--title", p.nom, "--suppressApplicationTitle"] + wsl,
+                        creationflags=_PAS_DE_FENETRE,
                     )
                 except OSError:
                     subprocess.Popen(wsl, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
