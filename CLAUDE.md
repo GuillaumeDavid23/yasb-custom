@@ -50,7 +50,7 @@ Projets) ; seule `Hexoria\Centre` reste active.
 | Thème jour/nuit sur le soleil (Boufflers), fonds d'écran | `core/utils/theme_auto.py` |
 | Barre Windows cachée (`YASB_HIDE_TASKBAR`) | barre_windows |
 | Fenêtres : fondu + glissement 180 ms, menus qui se ferment au clic ailleurs | `core/utils/utilities.py` (PopupWidget) |
-| Dock façon macOS : zoom centré, réordonnancement, menu clic droit, se cache sous les fenêtres, ignore les autres bureaux virtuels | widget applications, `window_flags.hide_on_overlap` |
+| Dock façon macOS : zoom centré, réordonnancement, menu clic droit, se cache sous les fenêtres, ignore les autres bureaux virtuels. Une appli épinglée ouverte a un point sous l'icône, un clic ramène sa fenêtre, et la barre des tâches ne la montre plus en double (`hide_dock_apps`, champ `process` si `launch` ne suffit pas) | widget applications, `services/dock/epingles.py`, `window_flags.hide_on_overlap` |
 | Sessions Claude Code : clic vers l'onglet Windows Terminal (UI Automation) ou le fil claude.ai (session à distance), nom tiré du fil | `widgets/yasb/claude_sessions.py`, `services/claude_sessions/terminal.py` |
 | Mémoire : RAM WSL, vider le cache, arrêter WSL | `widgets/services/memoire/section.py` |
 | Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs) | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |

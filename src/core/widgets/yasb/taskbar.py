@@ -40,6 +40,7 @@ from core.utils.win32.window_actions import (
 )
 from core.validation.widgets.yasb.taskbar import TaskbarConfig
 from core.widgets.base import BaseWidget
+from core.widgets.services.dock.epingles import registre as registre_dock
 from core.widgets.services.recycle_bin.recycle_bin_monitor import RecycleBinMonitor
 from core.widgets.services.taskbar.app_menu import show_context_menu
 from core.widgets.services.taskbar.pin_manager import PinManager
@@ -588,6 +589,22 @@ class TaskbarWidget(BaseWidget):
 
         # Connect to global signal bus for inter-widget communication
         PinManager.get_signal_bus().pinned_apps_changed.connect(self._on_pinned_apps_changed_signal)
+
+        # Fork : les applis déjà dans le dock (widget applications) n'apparaissent pas une
+        # deuxième fois ici ; le dock montre lui-même qu'elles sont ouvertes
+        self._masquer_apps_du_dock = self.config.hide_dock_apps
+        if self._masquer_apps_du_dock:
+            registre_dock().modifie.connect(self._reappliquer_filtre_dock)
+
+    def _reappliquer_filtre_dock(self) -> None:
+        """Le dock a changé ses applis : chaque fenêtre ouverte repasse par le filtre."""
+        if not self.task_manager:
+            return
+        for hwnd, app_window in list(self.task_manager.get_windows().items()):
+            try:
+                self._on_window_updated(hwnd, app_window.as_dict())
+            except Exception as e:
+                logging.debug("Dock : fenêtre %s non refiltrée : %s", hwnd, e)
 
     def _load_pinned_apps(self) -> None:
         """Load pinned apps from disk using PinManager."""
@@ -1385,6 +1402,8 @@ class TaskbarWidget(BaseWidget):
         if window_data.get("class_name") in self.config.ignore_apps.classes:
             return False
         if proc in self.config.ignore_apps.processes:
+            return False
+        if self._masquer_apps_du_dock and registre_dock().est_dans_le_dock(hwnd, window_data):
             return False
 
         if self._strict_filtering and not window_data.get("can_minimize", True):

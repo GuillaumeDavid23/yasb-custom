@@ -57,6 +57,8 @@ class TaskbarConfig(CustomBaseModel):
     animation: AnimationConfig = AnimationConfig()
     title_label: TitleLabelConfig = TitleLabelConfig()
     hide_empty: bool = False
+    # Fork : ne pas afficher les applis déjà présentes dans le dock (widget applications)
+    hide_dock_apps: bool = True
     preview: PreviewConfig = PreviewConfig()
     grouping: GroupingConfig = GroupingConfig()
     keybindings: list[KeybindingConfig] = []
