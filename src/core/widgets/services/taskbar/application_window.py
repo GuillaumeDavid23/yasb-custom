@@ -22,6 +22,7 @@ from core.utils.win32.constants import (
     GW_OWNER,
     GWL_EXSTYLE,
     GWL_STYLE,
+    WS_CAPTION,
     WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW,
@@ -96,6 +97,7 @@ class ApplicationWindow:
             "process_pid": self.process_pid,
             "process_path": self.process_path,
             "can_minimize": self.can_minimize(),
+            "is_app_window": self.is_app_window(),
         }
 
     def _refresh_process_info(self) -> None:
@@ -233,6 +235,18 @@ class ApplicationWindow:
             has_minimize_box = bool(styles & WS_MINIMIZEBOX)
             is_enabled = bool(IsWindowEnabled(self.hwnd))
             return has_minimize_box and is_enabled
+        except Exception:
+            return False
+
+    def is_app_window(self) -> bool:
+        """Fenêtre d'appli pour le filtre strict : barre de titre ou bouton réduire.
+
+        Fork : can_minimize écartait les installateurs (souvent sans bouton réduire) et
+        toute fenêtre désactivée par une boîte de dialogue ouverte ; seules les fenêtres
+        sans barre de titre (écrans de démarrage, surcouches) restent cachées."""
+        try:
+            styles = GetWindowLong(self.hwnd, GWL_STYLE)
+            return bool(styles & WS_MINIMIZEBOX) or (styles & WS_CAPTION) == WS_CAPTION
         except Exception:
             return False
 

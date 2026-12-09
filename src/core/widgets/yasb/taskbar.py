@@ -1406,7 +1406,7 @@ class TaskbarWidget(BaseWidget):
         if self._masquer_apps_du_dock and registre_dock().est_dans_le_dock(hwnd, window_data):
             return False
 
-        if self._strict_filtering and not window_data.get("can_minimize", True):
+        if self._strict_filtering and not window_data.get("is_app_window", window_data.get("can_minimize", True)):
             return False
 
         if self._show_only_visible and window_data.get("is_cloaked", False):

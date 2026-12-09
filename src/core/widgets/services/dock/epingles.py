@@ -128,7 +128,7 @@ def fenetre_valide(window_data: dict[str, Any]) -> bool:
     return (
         bool((window_data.get("title") or "").strip())
         and window_data.get("process_name") is not None
-        and bool(window_data.get("can_minimize", True))
+        and bool(window_data.get("is_app_window", window_data.get("can_minimize", True)))
     )
 
 
