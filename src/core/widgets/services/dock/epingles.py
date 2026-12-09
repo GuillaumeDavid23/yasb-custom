@@ -27,6 +27,9 @@ _ALIAS_EXE = {
     "wt.exe": "windowsterminal.exe",
     "code.cmd": "code.exe",
 }
+# Fenêtres de console (cmd, PowerShell, WSL) : leur processus est le shell, pas le
+# terminal ; elles reviennent à l'icône Terminal du dock
+_CLASSES_TERMINAL = {"consolewindowclass", "cascadia_hosting_window_class"}
 # Navigateurs : `chrome.exe --app-id=...` ouvre une appli web, pas le navigateur entier
 _NAVIGATEURS = {"chrome.exe", "chrome_proxy.exe", "msedge.exe", "msedge_proxy.exe", "brave.exe", "zen.exe"}
 
@@ -37,21 +40,23 @@ class Correspondance:
     def __init__(self, exes: set[str] | None = None, aumids: set[str] | None = None, nom: str = ""):
         self.exes = exes or set()
         self.aumids = aumids or set()
+        self.classes: set[str] = set()
         # Nom de l'icône réduit aux lettres et chiffres (« Zen » → « zen »)
         self.nom = nom
 
     def vide(self) -> bool:
-        return not self.exes and not self.aumids and not self.nom
+        return not self.exes and not self.aumids and not self.nom and not self.classes
 
     def __eq__(self, autre: object) -> bool:
-        return isinstance(autre, Correspondance) and (self.exes, self.aumids, self.nom) == (
+        return isinstance(autre, Correspondance) and (self.exes, self.aumids, self.nom, self.classes) == (
             autre.exes,
             autre.aumids,
             autre.nom,
+            autre.classes,
         )
 
     def __hash__(self) -> int:
-        return hash((frozenset(self.exes), frozenset(self.aumids), self.nom))
+        return hash((frozenset(self.exes), frozenset(self.aumids), self.nom, frozenset(self.classes)))
 
 
 def _reduire(texte: str) -> str:
@@ -120,6 +125,13 @@ def correspondance_pour(launch: str, process: str | list[str] | None = None, nom
     resultat = _depuis_lancement(launch, process)
     if not process and nom:
         resultat.nom = _reduire(nom)
+    if (
+        "windowsterminal.exe" in resultat.exes
+        or any(a.startswith("microsoft.windowsterminal") for a in resultat.aumids)
+        or resultat.nom in ("terminal", "windowsterminal")
+    ):
+        resultat.exes.update({"windowsterminal.exe", "openconsole.exe", "conhost.exe"})
+        resultat.classes.update(_CLASSES_TERMINAL)
     return resultat
 
 
@@ -199,6 +211,8 @@ def correspond(hwnd: int, window_data: dict[str, Any], c: Correspondance) -> boo
             exe = ntpath.basename(window_data["process_path"]).lower()
         if exe in c.exes:
             return True
+    if c.classes and (window_data.get("class_name") or "").lower() in c.classes:
+        return True
     if c.nom:
         exe = (window_data.get("process_name") or "").lower()
         if _nom_correspond(c.nom, exe):
