@@ -8,6 +8,9 @@ Une icône du dock est reconnue à partir de son `launch` :
 - `shell:AppsFolder\\<AUMID>` : l'identifiant d'appli Windows (AUMID) de la fenêtre ;
 - un chemin ou un nom d'exécutable (`C:\\...\\slack.exe`, `explorer.exe`) : le processus ;
 - un raccourci `.lnk` : son AUMID et l'exécutable qu'il lance.
+- `Update.exe --processStart appli.exe` (Slack, Claude, Discord) : l'appli lancée ;
+- en plus, le nom de l'icône (`name`) comparé au nom du processus (Zen → zen.exe), utile
+  quand `launch` passe par un raccourci ou un AUMID qui ne ressemble pas à la fenêtre.
 Le champ `process` de la config force le ou les processus quand rien de tout ça ne suffit
 (appli Chrome, script, URL).
 """
@@ -31,18 +34,36 @@ _NAVIGATEURS = {"chrome.exe", "chrome_proxy.exe", "msedge.exe", "msedge_proxy.ex
 class Correspondance:
     """Ce qui permet de reconnaître les fenêtres d'une icône du dock."""
 
-    def __init__(self, exes: set[str] | None = None, aumids: set[str] | None = None):
+    def __init__(self, exes: set[str] | None = None, aumids: set[str] | None = None, nom: str = ""):
         self.exes = exes or set()
         self.aumids = aumids or set()
+        # Nom de l'icône réduit aux lettres et chiffres (« Zen » → « zen »)
+        self.nom = nom
 
     def vide(self) -> bool:
-        return not self.exes and not self.aumids
+        return not self.exes and not self.aumids and not self.nom
 
     def __eq__(self, autre: object) -> bool:
-        return isinstance(autre, Correspondance) and (self.exes, self.aumids) == (autre.exes, autre.aumids)
+        return isinstance(autre, Correspondance) and (self.exes, self.aumids, self.nom) == (
+            autre.exes,
+            autre.aumids,
+            autre.nom,
+        )
 
     def __hash__(self) -> int:
-        return hash((frozenset(self.exes), frozenset(self.aumids)))
+        return hash((frozenset(self.exes), frozenset(self.aumids), self.nom))
+
+
+def _reduire(texte: str) -> str:
+    return "".join(c for c in texte.lower() if c.isalnum())
+
+
+def _nom_correspond(nom: str, exe: str) -> bool:
+    """« Zen » ↔ zen.exe, « Spark » ↔ Spark Desktop.exe, « Slack » ↔ slack.exe."""
+    if not nom or not exe:
+        return False
+    racine = _reduire(exe[:-4] if exe.endswith(".exe") else exe)
+    return racine == nom or (len(nom) >= 4 and racine.startswith(nom))
 
 
 def _premier_element(commande: str) -> tuple[str, str]:
@@ -94,8 +115,15 @@ def _depuis_raccourci(chemin: str) -> Correspondance:
     return resultat
 
 
-def correspondance_pour(launch: str, process: str | list[str] | None = None) -> Correspondance:
+def correspondance_pour(launch: str, process: str | list[str] | None = None, nom: str | None = None) -> Correspondance:
     """Construit la correspondance d'une icône à partir de sa config."""
+    resultat = _depuis_lancement(launch, process)
+    if not process and nom:
+        resultat.nom = _reduire(nom)
+    return resultat
+
+
+def _depuis_lancement(launch: str, process: str | list[str] | None) -> Correspondance:
     if process:
         noms = [process] if isinstance(process, str) else process
         return Correspondance(exes={_exe(n) for n in noms if n.strip()})
@@ -116,6 +144,13 @@ def correspondance_pour(launch: str, process: str | list[str] | None = None) -> 
     if programme.lower().endswith(".lnk"):
         return _depuis_raccourci(programme)
     exe = _exe(programme)
+    if exe == "update.exe":
+        # Lanceur Squirrel : Update.exe --processStart "slack.exe"
+        morceaux = arguments.replace('"', " ").split()
+        for i, m in enumerate(morceaux[:-1]):
+            if m.lower() in ("--processstart", "--processstartandwait"):
+                return Correspondance(exes={_exe(morceaux[i + 1])})
+        return Correspondance()
     if exe in _NAVIGATEURS and "--app-id" in arguments.lower():
         return Correspondance()
     if exe.endswith(".exe"):
@@ -163,6 +198,10 @@ def correspond(hwnd: int, window_data: dict[str, Any], c: Correspondance) -> boo
         if not exe and window_data.get("process_path"):
             exe = ntpath.basename(window_data["process_path"]).lower()
         if exe in c.exes:
+            return True
+    if c.nom:
+        exe = (window_data.get("process_name") or "").lower()
+        if _nom_correspond(c.nom, exe):
             return True
     return bool(c.aumids) and cache_aumid.lire(hwnd) in c.aumids
 

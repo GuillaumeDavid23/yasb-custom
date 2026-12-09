@@ -116,7 +116,7 @@ class ApplicationsWidget(BaseWidget):
                     label.setText(icon)
 
                 label.data = app_data.launch
-                label.correspondance = correspondance_pour(app_data.launch, app_data.process)
+                label.correspondance = correspondance_pour(app_data.launch, app_data.process, app_data.name)
                 label.container = label_container  # Store reference to container
 
                 # Add label to its container
