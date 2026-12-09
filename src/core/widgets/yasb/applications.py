@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import subprocess
+from functools import partial
 from typing import Any, override
 
 from PyQt6.QtCore import QEasingCurve, QMimeData, QPoint, QPointF, QPropertyAnimation, QSize, Qt, QTimer, pyqtProperty
@@ -485,7 +486,7 @@ class ClickableLabel(QLabel):
 
     def config_taille(self) -> int:
         pm = self.pixmap()
-        return pm.height() if pm is not None and not pm.isNull() else 16
+        return 16 if pm.isNull() else pm.height()
 
     def _get_echelle(self) -> float:
         return self._echelle
@@ -645,7 +646,7 @@ class ClickableLabel(QLabel):
                     titre_fenetre = self.nom
                 if len(titre_fenetre) > 50:
                     titre_fenetre = titre_fenetre[:49] + "…"
-                menu.addAction(titre_fenetre, lambda h=hwnd: dock.montrer_fenetre(h))
+                menu.addAction(titre_fenetre, partial(dock.montrer_fenetre, hwnd))
             menu.addSeparator()
             if self.data:
                 menu.addAction("Nouvelle fenêtre", lambda: dock.execute_code(self.data or ""))
