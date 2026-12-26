@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 from qasync import asyncSlot  # type: ignore
 
+from core.utils.traduction import brut
 from core.utils.utilities import (
     PopupWidget,
     ScrollingLabel,
@@ -260,7 +261,7 @@ class MediaWidget(BaseWidget):
                     if self.current_session.title
                     else "Unknown Title"
                 )
-                self._popup_title_label = QLabel(title_text)
+                self._popup_title_label = QLabel(brut(title_text) if self.current_session.title else title_text)
                 self._popup_title_label.setContentsMargins(0, 0, 0, 0)
                 self._popup_title_label.setProperty("class", "title")
                 self._popup_title_label.setWordWrap(True)
@@ -271,7 +272,7 @@ class MediaWidget(BaseWidget):
                     if self.current_session.artist
                     else ""
                 )
-                self._popup_artist_label = QLabel(artist_text)
+                self._popup_artist_label = QLabel(brut(artist_text))
                 self._popup_artist_label.setContentsMargins(0, 0, 0, 0)
                 self._popup_artist_label.setProperty("class", "artist")
                 self._popup_artist_label.setWordWrap(True)
@@ -722,10 +723,10 @@ class MediaWidget(BaseWidget):
                         and hasattr(self, "_popup_thumbnail_label")
                     ):
                         self._popup_title_label.setText(
-                            self._format_max_field_size(self.current_session.title, "popup_title")
+                            brut(self._format_max_field_size(self.current_session.title, "popup_title"))
                         )
                         self._popup_artist_label.setText(
-                            self._format_max_field_size(self.current_session.artist, "popup_artist")
+                            brut(self._format_max_field_size(self.current_session.artist, "popup_artist"))
                         )
 
                         if self.current_session.thumbnail is not None:
@@ -781,7 +782,7 @@ class MediaWidget(BaseWidget):
                     formatted_label = self._format_max_field_size(self.current_session.title)
                 else:
                     formatted_label = "No media"
-            active_label.setText(formatted_label)
+            active_label.setText(formatted_label if formatted_label == "No media" else brut(formatted_label))
 
         # If we don't want the thumbnail, stop here
         if not self.config.show_thumbnail:

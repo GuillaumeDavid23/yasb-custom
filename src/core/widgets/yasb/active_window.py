@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QLabel
 from core.events.service import EventService
 from core.events.win32 import WinEvent
 from core.utils.icons.service import IconService, WindowIcon
+from core.utils.traduction import brut
 from core.utils.win32.bindings.user32 import (
     GetForegroundWindow,
     GetParent,
@@ -446,7 +447,7 @@ class ActiveWindowWidget(BaseWidget):
 
     def _update_text(self):
         try:
-            self._window_title_text.setText(self._active_label.format(win=self._win_info))
+            self._window_title_text.setText(brut(self._active_label.format(win=self._win_info)))
             if self.config.label_icon:
                 if self.pixmap:
                     self._window_icon_label.show()

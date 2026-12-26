@@ -137,5 +137,7 @@ class Chrono:
     def recap(self, depuis: float, titre: str) -> str:
         tot = self.totaux(depuis)
         lignes = [f"{titre} : {duree(sum(tot.values()))}"]
-        lignes += [f"- {p} : {duree(s)} ({s / 3600:.2f} h)".replace(".", ",") for p, s in tot.items()]
+        for projet, s in tot.items():
+            heures = f"{s / 3600:.2f}".replace(".", ",")  # virgule sur le nombre, pas sur « hexoria.fr »
+            lignes.append(f"- {projet} : {duree(s)} ({heures} h)")
         return "\n".join(lignes)

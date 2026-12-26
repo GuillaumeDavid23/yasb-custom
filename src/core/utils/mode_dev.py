@@ -122,6 +122,15 @@ def _surveiller() -> bool:
 _config_mtimes: dict[str, float] = {}
 
 
+def deja_applique(chemin: str) -> None:
+    """À appeler après avoir écrit soi-même un fichier de configuration que YASB recharge à
+    chaud (thème jour/nuit dans styles.css) : le redémarrage complet serait inutile."""
+    try:
+        _config_mtimes[chemin] = os.path.getmtime(chemin)
+    except OSError:
+        pass
+
+
 def _config_modifiee() -> str | None:
     """Les modifications faites depuis une autre machine (partage, bridge) n'émettent pas
     toujours d'événement système : on compare aussi les dates de config.yaml, styles.css, .env."""
