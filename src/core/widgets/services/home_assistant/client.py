@@ -100,14 +100,19 @@ class HomeAssistant(QObject):
         for eid, e in sorted(etats.items()):
             dom = eid.split(".", 1)[0]
             attrs = e.get("attributes", {})
-            if dom in ("climate", "script", "scene", "cover", "light", "switch", "lock", "alarm_control_panel", "fan") or (
-                dom == "binary_sensor" and attrs.get("device_class") in ("opening", "door", "window", "motion", "occupancy")
-            ) or (
-                dom == "sensor"
-                and (
-                    attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum")
-                    or attrs.get("unit_of_measurement") in ("€", "EUR", "W", "kW", "%")
-                    or "tempo" in eid
+            if (
+                dom in ("climate", "script", "scene", "cover", "light", "switch", "lock", "alarm_control_panel", "fan")
+                or (
+                    dom == "binary_sensor"
+                    and attrs.get("device_class") in ("opening", "door", "window", "motion", "occupancy")
+                )
+                or (
+                    dom == "sensor"
+                    and (
+                        attrs.get("device_class") in ("battery", "power", "energy", "monetary", "temperature", "enum")
+                        or attrs.get("unit_of_measurement") in ("€", "EUR", "W", "kW", "%")
+                        or "tempo" in eid
+                    )
                 )
             ):
                 utiles.append(
