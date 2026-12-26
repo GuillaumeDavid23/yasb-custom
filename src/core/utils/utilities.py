@@ -43,6 +43,7 @@ from winrt.windows.ui.notifications import ToastNotification, ToastNotificationM
 
 from core.utils.qobject import is_valid_qobject
 from core.utils.system import is_windows_10
+from core.utils.traduction import brut, traduire
 from core.utils.win32.backdrop import enable_blur
 from core.utils.win32.registry_keys import APP_USER_MODEL_ID_KEY
 
@@ -618,11 +619,11 @@ class ElidedLabel(QLabel):
         # Keep a small margin to avoid edge-clipping and layout loops.
         available_width = max(self.width() - 4, 0)
         elided = metrics.elidedText(
-            self._text,
+            traduire(self._text),
             Qt.TextElideMode.ElideRight,
             available_width,
         )
-        super().setText(elided)
+        super().setText(brut(elided))  # déjà traduit, et le raccourci d'un texte brut reste brut
 
 
 class ScrollingLabel(QLabel):

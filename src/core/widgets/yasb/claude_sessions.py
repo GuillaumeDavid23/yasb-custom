@@ -23,6 +23,7 @@ from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.utils.tooltip import set_tooltip
+from core.utils.traduction import brut
 from core.utils.utilities import PopupWidget, ToastNotifier
 from core.validation.widgets.yasb.claude_sessions import ClaudeSessionsConfig
 from core.widgets.base import BaseWidget
@@ -280,7 +281,7 @@ class ClaudeSessionsWidget(BaseWidget):
         point.setProperty("class", f"dot {s.etat}")
         haut.addWidget(point)
         # Nom raccourci pour ne pas passer sous l'étiquette d'état ; le nom complet est dans l'infobulle
-        nom = QLabel(_resumer(_nom(s), 30))
+        nom = QLabel(brut(_resumer(_nom(s), 30)))
         nom.setProperty("class", "name")
         haut.addWidget(nom)
         haut.addStretch()
@@ -291,7 +292,7 @@ class ClaudeSessionsWidget(BaseWidget):
 
         bas = QHBoxLayout()
         bas.setContentsMargins(0, 0, 0, 0)
-        details = QLabel(f"{_il_y_a(s.derniere_activite)}{'  ·  ' + s.extrait if s.extrait else ''}")
+        details = QLabel(brut(f"{_il_y_a(s.derniere_activite)}{'  ·  ' + s.extrait if s.extrait else ''}"))
         details.setProperty("class", "details")
         details.setWordWrap(True)
         bas.addWidget(details, 1)
@@ -306,7 +307,7 @@ class ClaudeSessionsWidget(BaseWidget):
         if s.titre:
             infos.insert(0, s.titre)
         if infos:
-            set_tooltip(ligne, "\n".join(infos))
+            set_tooltip(ligne, brut("\n".join(infos)))
         return ligne
 
     def _distro(self) -> str:
@@ -339,7 +340,8 @@ class ClaudeSessionsWidget(BaseWidget):
         wsl = (
             ["wsl.exe"]
             + (["-d", distro] if distro else [])
-            + ["--cd", cwd, "--", "bash", "-lic", "claude --continue; exec bash"]
+            # Pas de « ; » : wt.exe le prend pour un séparateur de commandes.
+            + ["--cd", cwd, "--", "bash", "-lic", "claude --continue && exec bash || exec bash"]
         )
         try:
             subprocess.Popen(

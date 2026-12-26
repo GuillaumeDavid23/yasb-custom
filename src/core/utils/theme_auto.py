@@ -22,6 +22,7 @@ import os
 import threading
 from datetime import UTC, date, datetime, timedelta
 
+from core.utils import mode_dev
 from settings import DEFAULT_CONFIG_DIRECTORY
 
 DEBUT = "/* THEME-NUIT:DEBUT (géré automatiquement, ne pas modifier) */"
@@ -119,6 +120,7 @@ def _appliquer_css(periode: str) -> bool:
         return False
     with open(styles, "w", encoding="utf-8") as f:
         f.write(nouveau)
+    mode_dev.deja_applique(styles)
     return True
 
 

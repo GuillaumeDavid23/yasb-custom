@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 from core.config import HOME_CONFIGURATION_DIR
 from core.utils.qobject import is_valid_qobject
 from core.utils.tooltip import set_tooltip
+from core.utils.traduction import brut
 from core.utils.utilities import PopupWidget, refresh_widget_style
 from core.utils.win32.utils import apply_qmenu_style
 from core.validation.widgets.yasb.todo import CategoryConfig, TodoConfig, TodoIconsConfig
@@ -585,7 +586,7 @@ class TodoWidget(BaseWidget):
         text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.setSpacing(0)
 
-        title_label = QLabel(task["title"])
+        title_label = QLabel(brut(task["title"]))
         title_label.setProperty("class", "title")
         title_label.setWordWrap(True)
 
@@ -608,7 +609,7 @@ class TodoWidget(BaseWidget):
                         return f'<a style="text-decoration:none" href="{url}">{domain}</a>'
 
                     desc = re.sub(r"(https?://[^\s]+)", replacer, desc)
-                desc_label.setText(desc)
+                desc_label.setText(brut(desc))
                 if completed:
                     desc_label.setProperty("class", "description completed")
                 text_layout.addWidget(desc_label)
@@ -640,7 +641,7 @@ class TodoWidget(BaseWidget):
                 category_config = self.config.categories.get(category)
                 cat_label_icon = QLabel(self.config.icons.category)
                 cat_label_icon.setProperty("class", f"category-icon {category}")
-                cat_label = QLabel(category_config.label if category_config else category)
+                cat_label = QLabel(brut(category_config.label if category_config else category))
                 cat_label.setProperty("class", f"category-text {category}")
 
                 edit_btn = QPushButton(self.config.icons.edit)
@@ -1009,7 +1010,7 @@ class CompositeurTache(QFrame):
         ligne_puces.setSpacing(4)
         self._puces: dict[str, QPushButton] = {}
         for cle, conf in categories.items():
-            puce = QPushButton(conf.label)
+            puce = QPushButton(brut(conf.label))
             puce.setObjectName(f"puce_{cle}")
             puce.setProperty("puce", True)
             puce.setCheckable(True)

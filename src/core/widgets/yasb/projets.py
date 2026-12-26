@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.utils.tooltip import set_tooltip
+from core.utils.traduction import brut
 from core.utils.utilities import PopupWidget
 from core.validation.widgets.yasb.projets import ProjetsConfig
 from core.widgets.base import BaseWidget
@@ -143,11 +144,13 @@ class ProjetsWidget(BaseWidget):
         try:
             self._etiquette_chrono.setVisible(ec is not None)
             if ec is not None:
-                self._etiquette_chrono.setText(f"\u25cf {ec['projet']} {duree(self._chrono.ecoule())}")
+                self._etiquette_chrono.setText(brut(f"\u25cf {ec['projet']} {duree(self._chrono.ecoule())}"))
                 set_tooltip(
                     self._etiquette_chrono,
-                    f"Chrono en cours sur {ec['projet']}\nAujourd'hui : "
-                    f"{duree(sum(self._chrono.totaux(Chrono.debut_jour()).values()))}\nClic milieu : arrêter",
+                    brut(
+                        f"Chrono en cours sur {ec['projet']}\nAujourd'hui : "
+                        f"{duree(sum(self._chrono.totaux(Chrono.debut_jour()).values()))}\nClic milieu : arrêter"
+                    ),
                 )
         except RuntimeError:
             pass
@@ -192,13 +195,13 @@ class ProjetsWidget(BaseWidget):
         textes = QVBoxLayout()
         textes.setSpacing(1)
         if ec is not None:
-            haut = QLabel(f"\u25cf  {ec['projet']}   {duree(self._chrono.ecoule())}")
+            haut = QLabel(brut(f"\u25cf  {ec['projet']}   {duree(self._chrono.ecoule())}"))
             haut.setProperty("class", "chrono-actif")
             textes.addWidget(haut)
         semaine = sum(self._chrono.totaux(Chrono.debut_semaine()).values())
         bas = QLabel(f"Aujourd'hui {duree(sum(jour.values()))}   ·   Semaine {duree(semaine)}")
         bas.setProperty("class", "chrono-total")
-        set_tooltip(bas, "\n".join(f"{p} : {duree(t)}" for p, t in jour.items()) or "Rien aujourd'hui")
+        set_tooltip(bas, brut("\n".join(f"{p} : {duree(t)}" for p, t in jour.items()) or "Rien aujourd'hui"))
         textes.addWidget(bas)
         h.addLayout(textes, 1)
         self._bouton_copier = QPushButton("Copier")
@@ -463,7 +466,7 @@ class ProjetsWidget(BaseWidget):
 
         texte = QVBoxLayout()
         texte.setSpacing(1)
-        nom = QLabel(p.nom)
+        nom = QLabel(brut(p.nom))
         nom.setProperty("class", "project-name")
         texte.addWidget(nom)
         details = []
@@ -475,7 +478,7 @@ class ProjetsWidget(BaseWidget):
             jour = self._chrono.totaux(Chrono.debut_jour()).get(p.nom, 0.0)
             if jour >= 60:
                 details.append(f"aujourd'hui {duree(jour)}")
-        info = QLabel("   ·   ".join(details))
+        info = QLabel(brut("   ·   ".join(details)))
         info.setProperty("class", "project-info")
         texte.addWidget(info)
         h.addLayout(texte, 1)

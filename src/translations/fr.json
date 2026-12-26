@@ -2,6 +2,18 @@
   "_info": "Traduction française de YASB. Ajoute ou corrige une ligne dans ~/.config/yasb/translations/fr.json (même format) : elle passe devant celle-ci.",
   "heure_24h": true,
   "exact": {
+    "Active Widgets": "Widgets affichés",
+    "No active widgets": "Aucun widget",
+    "Left Layout": "À gauche",
+    "Center Layout": "Au centre",
+    "Right Layout": "À droite",
+    "Task Manager": "Gestionnaire des tâches",
+    "Take Screenshot": "Capturer la barre",
+    "Enable Auto Hide": "Masquer automatiquement",
+    "Disable Auto Hide": "Ne plus masquer automatiquement",
+    "Reload Bar": "Recharger la barre",
+    "Home": "Accueil",
+    "Empty Recycle Bin": "Vider la corbeille",
     "Claude Usage": "Usage de Claude",
     "Refresh now": "Actualiser",
     "Pin this window": "Épingler la fenêtre",
@@ -262,6 +274,10 @@
     "Scoop Update": "Mises à jour Scoop"
   },
   "regex": [
+    [
+      "^Bar: (.+)$",
+      "Barre : \\1"
+    ],
     [
       "^([\\d.,]+) ?TB$",
       "\\1 To"

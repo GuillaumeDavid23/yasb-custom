@@ -20,7 +20,11 @@ Format d'un fichier :
     "heure_24h": true                    # 1:59 PM -> 13:59 après une règle regex
   }
 
-Un texte inconnu est laissé tel quel : ce module ne peut rien casser.
+Un texte inconnu est laissé tel quel.
+
+Ce que Guillaume ou une appli a écrit (tâche, projet, titre de fenêtre, notification...)
+ne doit jamais être traduit : une tâche « Work » deviendrait « Travail ». Ces textes sont
+donnés à Qt avec ``brut(...)``, qui les fait passer intacts.
 """
 
 from __future__ import annotations
@@ -94,11 +98,28 @@ _A_DES_LETTRES = re.compile(r"[A-Za-z]")
 _SEPARATEURS = re.compile(r"(\s*\u2022\s*|\n|\s+\u00b7\s+)")
 
 
-@lru_cache(maxsize=4096)
+class _TexteBrut(str):
+    """Texte à afficher tel quel, sans traduction."""
+
+    __slots__ = ()
+
+
+def brut(texte: str) -> str:
+    """Marque un texte qui ne vient pas de l'interface de YASB. À poser en dernier : une
+    f-string, un ``strip()`` ou un ``replace()`` rend un texte ordinaire, donc traduit."""
+    return _TexteBrut(texte)
+
+
 def traduire(texte: str) -> str:
-    """Traduit un texte d'interface. Renvoie le texte d'origine s'il est inconnu."""
-    if not _actif or not texte or not isinstance(texte, str):
+    """Traduit un texte d'interface. Renvoie le texte d'origine s'il est inconnu ou brut."""
+    # avant le cache : un texte brut y serait confondu avec le même texte ordinaire
+    if not _actif or not texte or not isinstance(texte, str) or isinstance(texte, _TexteBrut):
         return texte
+    return _chercher(texte)
+
+
+@lru_cache(maxsize=4096)
+def _chercher(texte: str) -> str:
     if not _A_DES_LETTRES.search(texte):
         return texte
     t = _exact.get(texte)
@@ -229,6 +250,6 @@ def installer(langue: str | None) -> None:
     _envelopper_add_action(QMenu)
     _envelopper_methode(QMenu, "addMenu", 0)
 
-    traduire.cache_clear()
+    _chercher.cache_clear()
     _actif = True
     logging.info("Traduction « %s » active (%d textes, %d règles)", langue, len(_exact), len(_regex))

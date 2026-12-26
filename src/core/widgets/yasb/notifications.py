@@ -14,6 +14,7 @@ from core.utils.shell_utils import shell_open
 from core.utils.system import is_windows_10
 from core.utils.time_utils import get_relative_time
 from core.utils.tooltip import set_tooltip
+from core.utils.traduction import brut
 from core.utils.utilities import ElidedLabel, PopupWidget, refresh_widget_style
 from core.utils.win32.system_function import notification_center, quick_settings
 from core.validation.widgets.yasb.notifications import NotificationsConfig
@@ -357,7 +358,7 @@ class NotificationsWidget(BaseWidget):
             icon.setPixmap(pixmap)
             self._icon_labels.append((item.aumid, icon))
             layout.addWidget(icon)
-        name = QLabel(item.app_name or "Other")
+        name = QLabel(brut(item.app_name) if item.app_name else "Other")
         name.setProperty("class", "name")
         name.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(name, 1, Qt.AlignmentFlag.AlignVCenter)
@@ -394,7 +395,7 @@ class NotificationsWidget(BaseWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(0)
-        title = ElidedLabel(item.title or item.app_name)
+        title = ElidedLabel(brut(item.title or item.app_name))
         title.setProperty("class", "title")
         title.setTextFormat(Qt.TextFormat.PlainText)
         # a stylesheet margin gives a label a frame, and a framed label indents its text
@@ -408,7 +409,7 @@ class NotificationsWidget(BaseWidget):
         text.addLayout(title_row)
 
         if item.body:
-            body = QLabel(item.body)
+            body = QLabel(brut(item.body))
             body.setProperty("class", "body")
             body.setTextFormat(Qt.TextFormat.PlainText)
             body.setWordWrap(True)
