@@ -36,6 +36,7 @@ from core.utils.win32.window_actions import close_application
 from core.widgets.services.taskbar.peek import activate_live_preview, exclude_from_peek, is_live_preview_available
 
 if TYPE_CHECKING:
+    from core.widgets.services.dock.apercu import ApercuDock
     from core.widgets.yasb.taskbar import TaskbarWidget
 
 logger = logging.getLogger("taskbar_thumbnail")
@@ -709,7 +710,7 @@ class TaskbarThumbnailManager:
 
     def __init__(
         self,
-        taskbar_widget: TaskbarWidget,
+        taskbar_widget: TaskbarWidget | ApercuDock,
         width: int,
         padding: int,
         margin: int,
