@@ -1,3 +1,6 @@
+import secours
+
+# isort: split
 import asyncio
 import logging
 import signal
@@ -138,6 +141,7 @@ if __name__ == "__main__":
     def exception_hook(_exctype: type, value: BaseException, _traceback: TracebackType | None):
         EventService().clear()
         logging.error("Unhandled exception", exc_info=value)
+        secours.echec(value)
         sys.exit(1)
 
     sys.excepthook = exception_hook
@@ -147,6 +151,7 @@ if __name__ == "__main__":
         with single_instance_lock():
             start_cli_server()
             main()
-    except Exception:
+    except Exception as e:
         logging.exception("Exception during application startup")
+        secours.echec(e)
         sys.exit(1)

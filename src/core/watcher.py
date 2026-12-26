@@ -4,7 +4,13 @@ import os
 from os.path import basename
 from typing import override
 
-from watchdog.events import DirModifiedEvent, FileModifiedEvent, PatternMatchingEventHandler
+from watchdog.events import (
+    DirModifiedEvent,
+    DirMovedEvent,
+    FileModifiedEvent,
+    FileMovedEvent,
+    PatternMatchingEventHandler,
+)
 from watchdog.observers import Observer
 from watchdog.observers.api import BaseObserver
 
@@ -75,7 +81,15 @@ class FileModifiedEventHandler(PatternMatchingEventHandler):
 
     @override
     def on_modified(self, event: DirModifiedEvent | FileModifiedEvent) -> None:
-        src_path = os.fsdecode(event.src_path)
+        self._on_changed(os.fsdecode(event.src_path))
+
+    @override
+    def on_moved(self, event: DirMovedEvent | FileMovedEvent) -> None:
+        # Écriture atomique (core.utils.fichiers, certains éditeurs) : le fichier est remplacé
+        # par renommage, sans événement de modification
+        self._on_changed(os.fsdecode(event.dest_path))
+
+    def _on_changed(self, src_path: str) -> None:
         modified_file = basename(src_path)
         normalized_path = self._normalize_path(src_path)
 
@@ -85,20 +99,20 @@ class FileModifiedEventHandler(PatternMatchingEventHandler):
                 self._last_styles_hash = new_hash
                 self._refresh_imported_stylesheets()
                 self.bar_manager.styles_modified.emit()
-                logging.debug("Stylesheet modified: %s", event.src_path)
+                logging.debug("Stylesheet modified: %s", src_path)
         elif modified_file == self.config_file and self.bar_manager.config.watch_config:
             new_hash = self._file_hash(src_path)
             if new_hash and new_hash != self._last_config_hash:
                 self._last_config_hash = new_hash
                 self.bar_manager.config_modified.emit()
-                logging.debug("Config file modified: %s", event.src_path)
+                logging.debug("Config file modified: %s", src_path)
         elif normalized_path in self._imported_stylesheets and self.bar_manager.config.watch_stylesheet:
             new_hash = self._file_hash(src_path)
             if new_hash and self._imported_hashes.get(normalized_path) != new_hash:
                 self._imported_hashes[normalized_path] = new_hash
                 self._refresh_imported_stylesheets()
                 self.bar_manager.styles_modified.emit()
-                logging.debug("Imported stylesheet modified: %s", event.src_path)
+                logging.debug("Imported stylesheet modified: %s", src_path)
 
 
 def create_observer(bar_manager: BarManager) -> BaseObserver:

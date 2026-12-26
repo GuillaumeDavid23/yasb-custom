@@ -10,7 +10,10 @@ nouvelle conversation reprenne sans rien perdre. L'entretien du fork est dans
 - Tout en français : interface, commits, commentaires, noms de variables ajoutées.
 - Jamais de tiret cadratin dans les textes écrits pour Guillaume.
 - Commits signés `Guillaume David <pro@hexoria.fr>`, push sur `fr-2.0.9` : le PC
-  récupère le commit en moins de 30 s et redémarre YASB seul (mode dev).
+  applique le commit dès que « Vérification du code » est verte (une minute environ) et
+  redémarre YASB seul (mode dev). Un commit qui plante au démarrage est annulé tout seul.
+- Un texte venu de Guillaume ou d'une appli (tâche, projet, titre...) se donne à Qt avec
+  `brut(...)`, sinon il est traduit. Un fichier de réglages s'écrit avec `core/utils/fichiers.py`.
 - Vérifier avant de pousser : `ruff check`, compilation. Un fichier qui ne compile pas
   ne déclenche aucun redémarrage sur le PC.
 - Ne jamais afficher ni saisir `HA_TOKEN` (dans `~/.config/yasb/.env`).
@@ -45,7 +48,8 @@ Projets) ; seule `Hexoria\Centre` reste active.
 | Domaine | Fichiers |
 |---|---|
 | Traduction (setters Qt et `QPainter.drawText` interceptés) | `core/utils/traduction.py`, `translations/fr.json` |
-| Mode dev : rechargement, git pull 30 s, mesure CPU/RAM, profileur | `core/utils/mode_dev.py` |
+| Mode dev : rechargement, mesure CPU/RAM, profileur | `core/utils/mode_dev.py` |
+| Mises à jour vérifiées avant d'être appliquées, retour au dernier code sain après un plantage (`.config/yasb/mise-a-jour.json`) | `core/utils/mises_a_jour_dev.py`, `secours.py` |
 | `.env` fait foi à chaque redémarrage | `env.py` |
 | Thème jour/nuit sur le soleil (Boufflers), fonds d'écran | `core/utils/theme_auto.py` |
 | Barre Windows cachée (`YASB_HIDE_TASKBAR`) | barre_windows |
