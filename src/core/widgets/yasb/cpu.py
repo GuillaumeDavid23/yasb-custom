@@ -27,6 +27,7 @@ class CpuWidget(BaseWidget):
         self._cpu_perc_history = deque([0.0] * config.histogram_num_columns, maxlen=config.histogram_num_columns)
         self._show_alt_label = False
         self._last_data: CpuData | None = None
+        self._mesures_critiques = 0
         self._history: deque[float] = deque(maxlen=config.menu.graph_history_size)
         self.progress_widget = None
         self.progress_widget = build_progress_widget(self, self.config.progress_bar.model_dump())
@@ -72,11 +73,21 @@ class CpuWidget(BaseWidget):
             try:
                 inst._last_data = data
                 inst._update_label(data)
+                inst._evaluer_charge(data.percent)
                 if inst.config.menu.enabled:
                     inst._history.append(data.percent)
                     inst._update_popup(data)
             except RuntimeError:
                 cls._instances.remove(inst)
+
+    def _evaluer_charge(self, percent: float) -> None:
+        """Signale une charge qui dure : trois mesures critiques de suite, pour ignorer les pics brefs."""
+        critique = percent > self.config.cpu_thresholds.high
+        self._mesures_critiques = self._mesures_critiques + 1 if critique else 0
+        if self._mesures_critiques >= 3:
+            self._signaler_utile(True)
+        elif percent < self.config.cpu_thresholds.high - 5:
+            self._signaler_utile(False)
 
     def _update_popup(self, data: CpuData):
         """Push fresh data into the open popup if visible."""

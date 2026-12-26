@@ -180,6 +180,7 @@ class ClaudeUsageWidget(BaseWidget):
         if self._widget_container.property("class") != classe:
             self._widget_container.setProperty("class", classe)
             refresh_widget_style(self._widget_container)
+        self._signaler_utile(bool(depasse))
         if not self.config.alert.enabled or not depasse:
             return
         try:

@@ -7,6 +7,8 @@ from core.validation.widgets.base_model import (
 class GrouperCollapseOptions(CustomBaseModel):
     enabled: bool = False
     exclude_widgets: list[str] = []
+    # Widgets repliés qui réapparaissent d'eux-mêmes quand ils ont quelque chose à signaler
+    auto_show: list[str] = []
     expanded_label: str = "\uf054"
     collapsed_label: str = "\uf053"
     label_position: str = "right"

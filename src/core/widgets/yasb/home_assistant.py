@@ -276,6 +276,7 @@ class MaisonWidget(_BaseHa):
         self._ecrire_libelle(
             {
                 "temperature": _nombre(a.get("current_temperature"), 1, " °C") if c else "--",
+                "temperature_courte": _nombre(a.get("current_temperature"), 1, "°") if c else "--",
                 "consigne": _nombre(a.get("temperature"), 1, " °C") if c else "--",
                 "etat": _ACTIONS.get(action, ""),
             }
@@ -923,6 +924,8 @@ class AppareilsWidget(_BaseHa):
                 "resume": " · ".join(f"{a['nom'].split()[0]} {a['niveau']} %" for a in apps[:3]) or "aucun appareil",
             }
         )
+        # Seul le téléphone compte ici : c'est son niveau que le libellé affiche
+        self._signaler_utile(tel is not None and tel in bas and not tel.get("ancien"))
         classe = "bas" if bas else ("charge" if tel and tel["charge"] else "")
         self._widget_container.setProperty("class", f"widget-container {classe}".strip())
         self._widget_container.setStyleSheet(self._widget_container.styleSheet())

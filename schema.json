@@ -6861,6 +6861,14 @@
           "title": "Exclude Widgets",
           "type": "array"
         },
+        "auto_show": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Auto Show",
+          "type": "array"
+        },
         "expanded_label": {
           "default": "\uf054",
           "title": "Expanded Label",
@@ -6906,6 +6914,7 @@
           "default": {
             "enabled": false,
             "exclude_widgets": [],
+            "auto_show": [],
             "expanded_label": "\uf054",
             "collapsed_label": "\uf053",
             "label_position": "right"

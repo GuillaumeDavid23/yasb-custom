@@ -99,6 +99,7 @@ class ServerMonitor(BaseWidget):
         self._server_status_data = status_list
         self._last_refresh_time = datetime.now()
         self._update_label()
+        self._signaler_utile(offline_count > 0 or ssl_warning)
         self._send_notification(run_id, offline_count, ssl_warning, no_internet)
 
         if hasattr(self, "dialog") and self.dialog:

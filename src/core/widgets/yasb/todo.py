@@ -231,6 +231,7 @@ class TodoWidget(BaseWidget):
         else:
             tooltip_text = "No tasks."
         set_tooltip(self._widget_container, tooltip_text)
+        self._signaler_utile(active_count > 0)
 
     def _toggle_menu(self):
         self._show_completed = False

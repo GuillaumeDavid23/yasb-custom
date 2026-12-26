@@ -66,11 +66,19 @@ class MemoryWidget(BaseWidget):
             try:
                 inst._last_data = data
                 inst._update_label(data.virtual, data.swap)
+                inst._evaluer_charge(data.virtual.percent)
                 if inst.config.menu.enabled:
                     inst._history.append(data.virtual.percent)
                     inst._update_popup(data)
             except RuntimeError:
                 cls._instances.remove(inst)
+
+    def _evaluer_charge(self, percent: float) -> None:
+        """Signale une mémoire presque pleine, avec 5 points de marge pour ne pas clignoter au seuil."""
+        if percent > self.config.memory_thresholds.high:
+            self._signaler_utile(True)
+        elif percent < self.config.memory_thresholds.high - 5:
+            self._signaler_utile(False)
 
     def _update_popup(self, data: MemoryData):
         """Push fresh data into the open popup if visible."""
