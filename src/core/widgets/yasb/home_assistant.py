@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -41,6 +42,10 @@ _ACTIONS = {
     "fan": "Ventile",
     "preheating": "Préchauffe",
 }
+# Commande à confirmer : durée d'attente du second clic, et délai avant de l'accepter pour
+# qu'un double-clic ne confirme pas tout seul (secondes)
+_CONFIRMATION_S = 5.0
+_ANTI_DOUBLE_CLIC_S = 0.4
 _TEMPO = {"blue": ("Bleu", "bleu"), "white": ("Blanc", "blanc"), "red": ("Rouge", "rouge")}
 # Date du dernier jour rouge annoncé : survit aux redémarrages du mode dev
 _FICHIER_TEMPO = os.path.join(DEFAULT_CONFIG_DIRECTORY, "tempo-alerte.json")
@@ -193,6 +198,12 @@ class MaisonWidget(_BaseHa):
         super().__init__(class_name=f"ha-maison {config.class_name}")
         self.config = config
         self._etats: dict[str, dict] = {}
+        # Commande qui attend son second clic : (entité, heure du premier). Gardée ici et non sur le
+        # bouton, que chaque relevé de Home Assistant détruit et recrée.
+        self._a_confirmer: tuple[str, float] | None = None
+        self._timer_confirmation = QTimer(self)
+        self._timer_confirmation.setSingleShot(True)
+        self._timer_confirmation.timeout.connect(self._annuler_confirmation)
         self._preparer(config)
         self._icone_toast = os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png")
         # Pastille jour rouge : style par défaut, surchargeable par .ha-maison .tempo-alerte
@@ -468,6 +479,25 @@ class MaisonWidget(_BaseHa):
             return
         self._remplir()
 
+    def _confirmer(self, cmd: Any) -> None:
+        """Premier clic : demande confirmation. Second clic sur la même commande : agit."""
+        maintenant = time.monotonic()
+        if self._a_confirmer is not None and self._a_confirmer[0] == cmd.entity:
+            if maintenant - self._a_confirmer[1] < _ANTI_DOUBLE_CLIC_S:
+                return
+            self._a_confirmer = None
+            self._timer_confirmation.stop()
+            self._agir(cmd)
+            return
+        self._a_confirmer = (cmd.entity, maintenant)
+        self._timer_confirmation.start(int(_CONFIRMATION_S * 1000))
+        self._remplir()
+
+    def _annuler_confirmation(self) -> None:
+        self._a_confirmer = None
+        if self._menu_ouvert():
+            self._remplir()
+
     def _tuile_commande(self, cmd: Any) -> QPushButton | None:
         e = self._etats.get(cmd.entity)
         if not e:
@@ -492,7 +522,8 @@ class MaisonWidget(_BaseHa):
         lay.addWidget(ic)
         txt = QVBoxLayout()
         txt.setSpacing(0)
-        l1 = QLabel(nom)
+        attend = cmd.confirm and self._a_confirmer is not None and self._a_confirmer[0] == cmd.entity
+        l1 = QLabel("Cliquer pour confirmer" if attend else nom)
         l1.setProperty("class", "command-name")
         txt.addWidget(l1)
         if etat and dom not in ("script", "scene"):
@@ -505,18 +536,7 @@ class MaisonWidget(_BaseHa):
         if cliquable:
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             if cmd.confirm:
-
-                def confirmer(_=False, c=cmd, bouton=b, texte=l1, nom=nom) -> None:
-                    if bouton.property("armed"):
-                        self._agir(c)
-                        return
-                    bouton.setProperty("armed", True)
-                    texte.setText("Cliquer pour confirmer")
-                    QTimer.singleShot(
-                        4000, lambda: (bouton.setProperty("armed", False), texte.setText(nom)) if bouton else None
-                    )
-
-                b.clicked.connect(confirmer)
+                b.clicked.connect(partial(self._confirmer, cmd))
             else:
                 b.clicked.connect(partial(self._agir, cmd))
         else:
