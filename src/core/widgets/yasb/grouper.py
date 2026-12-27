@@ -28,6 +28,7 @@ class GrouperWidget(BaseWidget):
         self._collapse_options = self.config.collapse_options
         self._collapsed = self._collapse_options.enabled
         self._exclude_widgets = self._collapse_options.exclude_widgets
+        self._auto_show = self._collapse_options.auto_show
         self._widgets_list = self.config.widgets
         self._child_widgets: list[BaseWidget] = []
         self._child_widget_names: dict[BaseWidget, str] = {}
@@ -65,6 +66,21 @@ class GrouperWidget(BaseWidget):
         if self._collapsed and self._collapse_options.label_position.lower() == "right":
             self._widget_container_layout.addWidget(self._collapse_button)
 
+        if self._collapsed:
+            self._masquer_replies()
+
+    def _visible_replie(self, child: BaseWidget, widget_name: str | None) -> bool:
+        """Un widget reste visible groupe replié s'il est exclu du repli ou s'il a quelque chose à signaler."""
+        return widget_name in self._exclude_widgets or (widget_name in self._auto_show and child.utile)
+
+    def _masquer_replies(self) -> None:
+        for child in list(self._child_widgets):
+            child.setVisible(self._visible_replie(child, self._child_widget_names.get(child)))
+
+    def _sur_utile(self, _utile: bool) -> None:
+        if self._collapsed:
+            self._apply_collapsed_state()
+
     def _create_child_widgets(self):
         try:
             widget_builder = WidgetBuilder(self._widget_configs)
@@ -88,17 +104,19 @@ class GrouperWidget(BaseWidget):
                         if self._collapse_button:
                             original_setVisible = child_widget.setVisible
 
-                            def make_visibility_overrides(widget_name: str, original: Callable[[bool], None]):
+                            def make_visibility_overrides(
+                                widget_name: str, original: Callable[[bool], None], child: BaseWidget
+                            ):
                                 def setVisible_override(visible: bool) -> None:
                                     # If collapsed and not excluded, force hidden
-                                    if self._collapsed and widget_name not in self._exclude_widgets:
+                                    if self._collapsed and not self._visible_replie(child, widget_name):
                                         original(False)
                                     else:
                                         original(visible)
 
                                 def show_override() -> None:
                                     # If collapsed and not excluded, don't show
-                                    if self._collapsed and widget_name not in self._exclude_widgets:
+                                    if self._collapsed and not self._visible_replie(child, widget_name):
                                         original(False)
                                     else:
                                         original(True)
@@ -108,10 +126,14 @@ class GrouperWidget(BaseWidget):
 
                                 return setVisible_override, show_override, hide_override
 
-                            setVisible, show, hide = make_visibility_overrides(widget_name, original_setVisible)
+                            setVisible, show, hide = make_visibility_overrides(
+                                widget_name, original_setVisible, child_widget
+                            )
                             child_widget.setVisible = setVisible
                             child_widget.show = show
                             child_widget.hide = hide
+                            if widget_name in self._auto_show:
+                                child_widget.utile_change.connect(self._sur_utile)
 
                         self._widget_container_layout.addWidget(child_widget)
                     else:
@@ -203,12 +225,7 @@ class GrouperWidget(BaseWidget):
     def _apply_collapsed_state(self):
         # Hide or show children based on collapse state, respecting exclude_widgets
         if self._collapsed:
-            for child in list(self._child_widgets):
-                widget_name = self._child_widget_names.get(child)
-                if widget_name and widget_name in self._exclude_widgets:
-                    child.setVisible(True)
-                else:
-                    child.setVisible(False)
+            self._masquer_replies()
             if self._hide_empty:
                 self.setVisible(True)
         else:

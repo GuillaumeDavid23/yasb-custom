@@ -19,6 +19,8 @@ class BaseWidget(QWidget):
     event_listener: type[QThread] | None = None
 
     _hotkey_signal = pyqtSignal(str, str, str)
+    # Émis quand le widget a, ou n'a plus, quelque chose à signaler (voir `auto_show` du Grouper)
+    utile_change = pyqtSignal(bool)
 
     def __init_subclass__(cls, **kwargs: Any):
         """Register the widget class with the registry"""
@@ -37,6 +39,7 @@ class BaseWidget(QWidget):
         self.widget_name: str | None = None  # Set by WidgetBuilder after construction
         self.screen_name: str | None = None  # Set by BarManager when bar is created
         self.parent_layout_type: str | None = None  # Set by Bar when the widget is placed
+        self.utile = False
         self.hotkey_enabled = True  # Set to False by BarManager for duplicate widgets
 
         if class_name:
@@ -70,6 +73,12 @@ class BaseWidget(QWidget):
         self._event_service = EventService()
         self._hotkey_signal.connect(self._handle_hotkey_event)
         self._event_service.register_event("handle_widget_hotkey", self._hotkey_signal)
+
+    def _signaler_utile(self, utile: bool) -> None:
+        """Indique si le widget mérite d'être vu même quand son groupe est replié."""
+        if utile != self.utile:
+            self.utile = utile
+            self.utile_change.emit(utile)
 
     def clear_hover_state(self):
         """Clear stuck :hover CSS state after opening a popup."""

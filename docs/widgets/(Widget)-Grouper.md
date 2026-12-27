@@ -16,9 +16,26 @@ A handy container widget that groups multiple other widgets together in the bar.
 |---------------------|---------|-----------|-----------------------------------------------------------------------|
 | `enabled`           | boolean | `False`   | Enable/disable collapse functionality.                                |
 | `exclude_widgets`   | list    | `[]`      | List of widget names (from `widgets`) to exclude from collapsing. These widgets remain visible when collapsed. |
+| `auto_show`         | list    | `[]`      | List of widget names (from `widgets`) that reappear on their own while collapsed when they have something to report. See [Auto Show](#auto-show). |
 | `expanded_label`    | string  | `"\uf054"`| Icon/label shown when grouper is expanded. |
 | `collapsed_label`   | string  | `"\uf053"`| Icon/label shown when grouper is collapsed. |
 | `label_position`    | string  | `"right"` | Position of collapse button: `"left"` or `"right"`.                   |
+
+## Auto Show
+
+Widgets listed in `auto_show` stay collapsed until they have something to report:
+
+| Widget | Shown while collapsed when |
+|---|---|
+| Server Monitor | a server is offline or a certificate expires soon (`ssl_warning`) |
+| Todo | at least one task is not completed |
+| Pomodoro | the timer is running, paused or on a break |
+| Claude Usage | a window reaches `alert.threshold` (80 % by default) |
+| CPU | three readings in a row above `cpu_thresholds.high` |
+| Memory | usage goes above `memory_thresholds.high` |
+| Home Assistant devices | the phone battery is below `low_threshold` and not charging |
+
+Other widgets never reappear on their own.
 
 ## Keybinding Actions
 | Action            | Description                                      |

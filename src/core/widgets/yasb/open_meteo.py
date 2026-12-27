@@ -817,6 +817,7 @@ class OpenMeteoWidget(BaseWidget):
             self._weather_data = {
                 # Current conditions
                 "{temp}": fmt_temp(current.get("temperature_2m", 0)),
+                "{temp_courte}": fmt_temp(current.get("temperature_2m", 0))[:-1],  # sans C ni F
                 "{feelslike}": fmt_temp(current.get("apparent_temperature", 0)),
                 "{humidity}": f"{current.get('relative_humidity_2m', 0)}%",
                 "{cloud}": current.get("cloud_cover", 0),
@@ -874,6 +875,7 @@ class OpenMeteoWidget(BaseWidget):
             if self._weather_data is None:
                 self._weather_data = {
                     "{temp}": "N/A",
+                    "{temp_courte}": "N/A",
                     "{min_temp}": "N/A",
                     "{max_temp}": "N/A",
                     "{precipitation_probability}": "N/A",

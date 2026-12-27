@@ -121,6 +121,7 @@ class PomodoroWidget(BaseWidget):
         self._elapsed_time = s["elapsed_time"]
         self._session_count = s["session_count"]
         self._update_label()
+        self._signaler_utile(self._is_running or self._is_paused or self._is_break)
         # Update menu if open
         try:
             if hasattr(self, "_dialog") and self._dialog is not None and self._dialog.isVisible():
