@@ -17,6 +17,7 @@ import threading
 import time
 from dataclasses import dataclass
 from functools import partial
+from html import escape
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
@@ -34,11 +35,11 @@ from PyQt6.QtWidgets import (
 from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.traduction import brut
-from core.utils.utilities import PopupWidget
+from core.utils.utilities import PopupWidget, ToastNotifier
 from core.validation.widgets.yasb.projets import ProjetsConfig
 from core.widgets.base import BaseWidget
 from core.widgets.services.chrono.chrono import Chrono, duree
-from settings import DEFAULT_CONFIG_DIRECTORY
+from settings import DEFAULT_CONFIG_DIRECTORY, SCRIPT_PATH
 
 _PAS_DE_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _FICHIER_FAVORIS = os.path.join(DEFAULT_CONFIG_DIRECTORY, "projets.json")
@@ -61,6 +62,12 @@ def _il_y_a(t: float) -> str:
         return f"il y a {s // 3600} h"
     j = s // 86400
     return "hier" if j == 1 else f"il y a {j} jours" if j < 31 else f"il y a {j // 30} mois"
+
+
+def _moment(epoque: float) -> str:
+    quand = time.localtime(epoque)
+    motif = "%H:%M" if quand[:3] == time.localtime()[:3] else "%H:%M le %d/%m"
+    return time.strftime(motif, quand)
 
 
 def _lire_favoris() -> list[str]:
@@ -139,10 +146,21 @@ class ProjetsWidget(BaseWidget):
     # ----- chrono -----
 
     def _tic(self) -> None:
-        self._chrono.battement()
+        if self._chrono.battement():
+            self._annoncer_veille()
         ec = self._chrono.en_cours
+        ar = self._chrono.a_reprendre
         try:
-            self._etiquette_chrono.setVisible(ec is not None)
+            self._etiquette_chrono.setVisible(ec is not None or ar is not None)
+            if ec is None and ar is not None:
+                self._etiquette_chrono.setText(brut(f"Reprendre {ar['projet']} ?"))
+                set_tooltip(
+                    self._etiquette_chrono,
+                    brut(
+                        f"Chrono arrêté à {_moment(ar['fin'])}, le PC s'est mis en veille.\n"
+                        "Clic : reprendre ou ignorer. Clic milieu : ignorer"
+                    ),
+                )
             if ec is not None:
                 self._etiquette_chrono.setText(brut(f"\u25cf {ec['projet']} {duree(self._chrono.ecoule())}"))
                 set_tooltip(
@@ -154,6 +172,24 @@ class ProjetsWidget(BaseWidget):
                 )
         except RuntimeError:
             pass
+
+    def _annoncer_veille(self) -> None:
+        ar = self._chrono.a_reprendre
+        if ar is None:
+            return
+        try:
+            ToastNotifier().show(
+                os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png"),
+                "Chrono arrêté pendant la veille",
+                f"{escape(ar['projet'])} est compté jusqu'à {_moment(ar['fin'])}. Ouvre Projets pour reprendre.",
+            )
+        except Exception as e:
+            logging.debug("Projets : notification impossible : %s", e)
+
+    def _reprendre_chrono(self) -> None:
+        self._chrono.reprendre()
+        self._tic()
+        self._remplir()
 
     def _demarrer_chrono(self, nom: str) -> None:
         if self._chrono.en_cours is not None and self._chrono.en_cours["projet"] == nom:
@@ -185,7 +221,8 @@ class ProjetsWidget(BaseWidget):
     def _bloc_chrono(self) -> QFrame | None:
         jour = self._chrono.totaux(Chrono.debut_jour())
         ec = self._chrono.en_cours
-        if not jour and ec is None:
+        ar = self._chrono.a_reprendre
+        if not jour and ec is None and ar is None:
             return None
         bloc = QFrame()
         bloc.setProperty("class", "chrono-recap")
@@ -196,6 +233,10 @@ class ProjetsWidget(BaseWidget):
         textes.setSpacing(1)
         if ec is not None:
             haut = QLabel(brut(f"\u25cf  {ec['projet']}   {duree(self._chrono.ecoule())}"))
+            haut.setProperty("class", "chrono-actif")
+            textes.addWidget(haut)
+        elif ar is not None:
+            haut = QLabel(brut(f"{ar['projet']} : arrêté à {_moment(ar['fin'])} (PC en veille)"))
             haut.setProperty("class", "chrono-actif")
             textes.addWidget(haut)
         semaine = sum(self._chrono.totaux(Chrono.debut_semaine()).values())
@@ -216,6 +257,13 @@ class ProjetsWidget(BaseWidget):
             stop.setCursor(Qt.CursorShape.PointingHandCursor)
             stop.clicked.connect(self._arreter_chrono)
             h.addWidget(stop)
+        elif ar is not None:
+            for texte, action in (("Reprendre", self._reprendre_chrono), ("Ignorer", self._arreter_chrono)):
+                bouton = QPushButton(texte)
+                bouton.setProperty("class", "open")
+                bouton.setCursor(Qt.CursorShape.PointingHandCursor)
+                bouton.clicked.connect(action)
+                h.addWidget(bouton)
         return bloc
 
     # ----- emplacement des projets -----

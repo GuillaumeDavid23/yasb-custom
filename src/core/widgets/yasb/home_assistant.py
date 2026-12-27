@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -110,6 +111,43 @@ class _BaseHa(BaseWidget):
                 texte = texte.replace("{" + cle + "}", valeur)
             widgets[i].setText(texte)
 
+    # ----- Home Assistant hors ligne -----
+
+    def _suivre_connexion(self) -> None:
+        HomeAssistant.instance().connexion.connect(self._sur_connexion)
+
+    def _sur_connexion(self, _en_ligne: bool) -> None:
+        try:
+            self._mettre_a_jour()
+            if self._menu_ouvert():
+                self._remplir()
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _message_hors_ligne() -> str:
+        """Vide tant que Home Assistant répond."""
+        if not configure():
+            return ""
+        ha = HomeAssistant.instance()
+        if ha.en_ligne:
+            return ""
+        texte = f"Home Assistant {ha.motif}."
+        if ha.derniere_lecture is not None:
+            texte += f" Valeurs de {datetime.fromtimestamp(ha.derniere_lecture):%H:%M}."
+        return texte
+
+    def _bandeau_hors_ligne(self, layout: QVBoxLayout) -> None:
+        message = self._message_hors_ligne()
+        if not message:
+            return
+        bandeau = QLabel(message)
+        bandeau.setWordWrap(True)
+        bandeau.setProperty("class", "hors-ligne")
+        # style par défaut, surchargeable par .ha-menu .hors-ligne
+        bandeau.setStyleSheet("color: #ff8a9b; font-size: 12px; padding: 10px 16px 4px 16px;")
+        layout.addWidget(bandeau)
+
     def _basculer_libelle(self) -> None:
         self._show_alt_label = not self._show_alt_label
         for w in self._widgets:
@@ -213,8 +251,17 @@ class MaisonWidget(_BaseHa):
         self._pastille_tempo.setStyleSheet("color: #e5484d; font-size: 10px; padding: 0 0 0 4px;")
         self._pastille_tempo.hide()
         self._widget_container_layout.addWidget(self._pastille_tempo)
+        self._marque_hors_ligne = QLabel("hors ligne")
+        self._marque_hors_ligne.setProperty("class", "hors-ligne")
+        self._marque_hors_ligne.setStyleSheet("color: #ff8a9b; font-size: 10px; padding: 0 0 0 5px;")
+        self._marque_hors_ligne.hide()
+        self._widget_container_layout.addWidget(self._marque_hors_ligne)
+        # État avant chaque commande affichée d'avance, remis en place si elle échoue
+        self._avant_commande: dict[str, dict] = {}
         self._ha = HomeAssistant.instance()
         self._ha.etats.connect(self._sur_etats)
+        self._ha.erreur.connect(self._sur_erreur)
+        self._suivre_connexion()
         if self._ha.dernier:
             self._etats = self._ha.dernier
         self._mettre_a_jour()
@@ -270,8 +317,25 @@ class MaisonWidget(_BaseHa):
                 return e
         return None
 
+    def _retenir(self, e: dict) -> None:
+        self._avant_commande.setdefault(e["entity_id"], copy.deepcopy(e))
+
+    def _sur_erreur(self, _detail: str) -> None:
+        self._etats.update(self._avant_commande)
+        self._avant_commande.clear()
+        self._sur_connexion(False)
+        try:
+            ToastNotifier().show(
+                self._icone_toast,
+                "Commande non confirmée",
+                "Home Assistant n'a pas confirmé la commande. Vérifie l'état avant de réessayer.",
+            )
+        except Exception as e:
+            logging.debug("Maison : notification impossible : %s", e)
+
     def _sur_etats(self, etats: dict) -> None:
         self._etats = etats
+        self._avant_commande.clear()
         try:
             self._mettre_a_jour()
             if self._menu_ouvert():
@@ -296,7 +360,11 @@ class MaisonWidget(_BaseHa):
         )
         self._widget_container.setProperty("class", f"widget-container {etat}".strip())
         self._widget_container.setStyleSheet(self._widget_container.styleSheet())
-        if self.config.tooltip and c:
+        hors_ligne = self._message_hors_ligne()
+        self._marque_hors_ligne.setVisible(bool(hors_ligne))
+        if self.config.tooltip and hors_ligne:
+            set_tooltip(self._widget_container, hors_ligne)
+        elif self.config.tooltip and c:
             set_tooltip(
                 self._widget_container,
                 f"{a.get('friendly_name', 'Chauffage')} : {_nombre(a.get('current_temperature'), 1, ' °C')}, "
@@ -314,6 +382,7 @@ class MaisonWidget(_BaseHa):
             return
         cible = round((actuelle + delta) / self.config.step) * self.config.step
         cible = max(float(a.get("min_temp", 5)), min(float(a.get("max_temp", 35)), cible))
+        self._retenir(c)
         a["temperature"] = cible  # affichage immédiat, confirmé au prochain relevé
         self._remplir()
         self._ha.appeler("climate", "set_temperature", {"entity_id": c["entity_id"], "temperature": cible})
@@ -321,6 +390,7 @@ class MaisonWidget(_BaseHa):
     def _mode(self, mode: str) -> None:
         c = self._climat()
         if c:
+            self._retenir(c)
             c["state"] = mode
             self._remplir()
             self._ha.appeler("climate", "set_hvac_mode", {"entity_id": c["entity_id"], "hvac_mode": mode})
@@ -464,6 +534,7 @@ class MaisonWidget(_BaseHa):
             return
         dom = cmd.entity.split(".", 1)[0]
         st = e.get("state")
+        self._retenir(e)
         if dom in ("script", "scene"):
             self._ha.appeler(dom, "turn_on", {"entity_id": cmd.entity})
         elif dom in ("light", "switch", "fan", "input_boolean"):
@@ -590,7 +661,10 @@ class MaisonWidget(_BaseHa):
         if not configure():
             self._non_configure(layout)
             return
+        self._bandeau_hors_ligne(layout)
         if not self._etats:
+            if self._message_hors_ligne():
+                return
             attente = QLabel("Connexion à Home Assistant…")
             attente.setProperty("class", "empty")
             layout.addWidget(attente)
@@ -841,6 +915,7 @@ class AppareilsWidget(_BaseHa):
         if configure():
             self._ha = HomeAssistant.instance()
             self._ha.etats.connect(self._sur_etats)
+            self._suivre_connexion()
             self._etats = self._ha.dernier
         if config.bluetooth:
             self._timer_bt = QTimer(self)
@@ -947,11 +1022,11 @@ class AppareilsWidget(_BaseHa):
         self._widget_container.setProperty("class", f"widget-container {classe}".strip())
         self._widget_container.setStyleSheet(self._widget_container.styleSheet())
         if self.config.tooltip:
-            set_tooltip(
-                self._widget_container,
-                "\n".join(f"{a['nom']} : {a['niveau']} %{' (en charge)' if a['charge'] else ''}" for a in apps)
-                or "Aucun appareil",
-            )
+            lignes = [f"{a['nom']} : {a['niveau']} %{' (en charge)' if a['charge'] else ''}" for a in apps]
+            hors_ligne = self._message_hors_ligne()
+            if hors_ligne:
+                lignes.append(hors_ligne)
+            set_tooltip(self._widget_container, "\n".join(lignes) or "Aucun appareil")
 
     def _alerter(self) -> None:
         if not self.config.notifications:
@@ -979,6 +1054,7 @@ class AppareilsWidget(_BaseHa):
         layout.addWidget(self._entete("Appareils", f"{len(apps)} connecté{'s' if len(apps) > 1 else ''}"))
         if not configure() and not apps:
             self._non_configure(layout)
+        self._bandeau_hors_ligne(layout)
         if not apps:
             vide = QLabel("Aucun appareil ne remonte sa batterie pour l'instant.")
             vide.setProperty("class", "empty")
