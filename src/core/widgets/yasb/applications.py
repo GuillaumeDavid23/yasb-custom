@@ -20,6 +20,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QWidget
 
+from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.win32.system_function import function_map
 from core.validation.widgets.yasb.applications import ApplicationsWidgetConfig
@@ -50,8 +51,7 @@ def _lire_preferences() -> dict:
 
 def _ecrire_preferences(prefs: dict) -> None:
     try:
-        with open(_FICHIER_DOCK, "w", encoding="utf-8") as f:
-            json.dump(prefs, f, ensure_ascii=False, indent=2)
+        ecrire_json(_FICHIER_DOCK, prefs)
     except OSError as e:
         logging.warning("Dock : préférences non enregistrées : %s", e)
 

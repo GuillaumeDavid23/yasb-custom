@@ -20,7 +20,7 @@ planifiée « YASB (dev) » à l'ouverture de session. Réglages dans `~/.config
 | Variable | Effet |
 |---|---|
 | `YASB_DEV_RELOAD=1` | Redémarre YASB dès qu'un fichier du code change. Un fichier qui ne compile pas n'entraîne aucun redémarrage. |
-| `YASB_DEV_PULL` | Récupère les commits du fork toutes les 30 s (activé par défaut, `0` pour couper). |
+| `YASB_DEV_PULL` | Cherche les commits du fork toutes les 30 s et applique ceux qui sont vérifiés (activé par défaut, `0` pour couper). |
 | `YASB_DEV_MESURE` | Note CPU et RAM de YASB toutes les 30 s dans `yasb.log` (activé par défaut). |
 | `YASB_DEV_PROFIL=1` | Profil d'une minute au démarrage : ce qui occupe le thread principal. |
 | `YASB_LANGUAGE=fr` | Interface en français. |
@@ -30,7 +30,15 @@ planifiée « YASB (dev) » à l'ouverture de session. Réglages dans `~/.config
 | `YASB_THEME_FORCE=jour\|nuit` | Fige la période, pour régler le thème. |
 | `HA_URL`, `HA_TOKEN` | Accès à Home Assistant (widgets Maison et Appareils). |
 
-Une modification poussée sur `fr-2.0.9` arrive donc sur le PC en moins d'une minute.
+Une modification poussée sur `fr-2.0.9` arrive donc sur le PC en une minute environ :
+
+1. Le PC attend que « Vérification du code » soit verte. Rouge : rien n'est appliqué. Sans
+   réponse de GitHub en cinq minutes, le contrôle local (compilation, JSON) décide seul.
+2. Si le nouveau code plante dans sa première minute, YASB revient au dernier commit qui a
+   tenu, affiche une notification et attend le commit suivant. L'état est dans
+   `~/.config/yasb/mise-a-jour.json` (`bon`, `refuse`) ; effacer `refuse` pour réessayer.
+
+Un blocage ou un plantage brutal de Windows, sans erreur Python, n'est pas rattrapé.
 
 ## Vérifications automatiques
 
@@ -84,7 +92,9 @@ Le mode dev redémarre YASB sur le code corrigé.
 ## Ce que le fork ajoute
 
 - `core/utils/traduction.py`, `translations/fr.json` : interface traduisible.
-- `core/utils/mode_dev.py` : redémarrage auto, git pull, mesures, profileur, captures.
+- `core/utils/mode_dev.py` : redémarrage auto, mesures, profileur, captures.
+- `core/utils/mises_a_jour_dev.py`, `secours.py` : mises à jour vérifiées, retour arrière automatique.
+- `core/utils/fichiers.py` : écriture des réglages sans risque de fichier tronqué.
 - `core/utils/barre_windows.py` : masquage de la barre des tâches Windows.
 - `widgets/yasb/claude_sessions.py` + `services/claude_sessions/` : sessions Claude Code.
 - `services/memoire/section.py` : WSL et plus gros consommateurs dans la fenêtre Mémoire.

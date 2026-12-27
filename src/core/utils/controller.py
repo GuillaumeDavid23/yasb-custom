@@ -6,6 +6,7 @@ import threading
 from PyQt6.QtCore import QMetaObject, QProcess, Qt
 from PyQt6.QtWidgets import QApplication
 
+import secours
 from core.application import YASBApplication
 from core.cli.server import CliPipeHandler
 from core.events.service import EventService
@@ -20,6 +21,7 @@ def reload_application(msg: str = "Reloading Application..."):
         return
     try:
         logging.info(msg)
+        secours.desarmer()
         if _cli_pipe_handler is not None:
             _cli_pipe_handler.stop_cli_pipe_server()
 
@@ -42,6 +44,7 @@ def reload_application(msg: str = "Reloading Application..."):
 
 def exit_application(msg: str = "Exiting Application..."):
     logging.info(msg)
+    secours.desarmer()
     try:
         if _cli_pipe_handler is not None:
             _cli_pipe_handler.stop_cli_pipe_server()

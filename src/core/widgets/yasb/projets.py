@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.traduction import brut
 from core.utils.utilities import PopupWidget
@@ -72,8 +73,7 @@ def _lire_favoris() -> list[str]:
 
 def _ecrire_favoris(favoris: list[str]) -> None:
     try:
-        with open(_FICHIER_FAVORIS, "w", encoding="utf-8") as f:
-            json.dump({"favoris": favoris}, f, ensure_ascii=False, indent=2)
+        ecrire_json(_FICHIER_FAVORIS, {"favoris": favoris})
     except OSError as e:
         logging.warning("Projets : favoris non enregistrés : %s", e)
 

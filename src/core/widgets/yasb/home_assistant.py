@@ -18,6 +18,7 @@ from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.utilities import PopupWidget, ToastNotifier
 from core.validation.widgets.yasb.home_assistant import AppareilsConfig, MaisonConfig
@@ -249,8 +250,7 @@ class MaisonWidget(_BaseHa):
         except OSError, ValueError:
             pass
         try:
-            with open(_FICHIER_TEMPO, "w", encoding="utf-8") as f:
-                json.dump({"jour": jour}, f)
+            ecrire_json(_FICHIER_TEMPO, {"jour": jour})
         except OSError as e:
             logging.debug("Maison : %s non enregistré : %s", _FICHIER_TEMPO, e)
         try:
