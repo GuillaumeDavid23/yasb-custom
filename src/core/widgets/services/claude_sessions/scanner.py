@@ -1,8 +1,9 @@
 """Lecture des sessions Claude Code à partir de leurs transcriptions JSONL.
 
 Chaque session écrit ``<CLAUDE_CONFIG_DIR>/projects/<dossier encodé>/<id>.jsonl``, une ligne
-par message. Seule la fin du fichier est lue : le dernier message suffit à savoir si Claude
-travaille, attend une réponse ou attend une autorisation pour un outil.
+par message. Le dernier message suffit à savoir si Claude travaille, attend une réponse ou
+attend une autorisation pour un outil. Au premier passage, seule la fin du fichier est lue ;
+ensuite, uniquement ce qui a été ajouté, et rien si le fichier n'a pas changé.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from core.widgets.services.claude_usage.claude_api import claude_config_dir
 
@@ -117,16 +119,6 @@ def dossier_generique(cwd: str) -> bool:
     return os.path.normcase(c) == os.path.normcase(os.path.expanduser("~"))
 
 
-def _lignes_de_fin(chemin: str) -> list[str]:
-    with open(chemin, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        taille = f.tell()
-        f.seek(max(0, taille - _TAILLE_FIN))
-        donnees = f.read()
-    lignes = donnees.decode("utf-8", errors="replace").splitlines()
-    return lignes[1:] if taille > _TAILLE_FIN else lignes
-
-
 def _texte_assistant(message: dict) -> str:
     contenu = message.get("content")
     if isinstance(contenu, str):
@@ -143,60 +135,103 @@ def _resumer(texte: str, n: int = 110) -> str:
     return texte if len(texte) <= n else texte[: n - 1].rstrip() + "…"
 
 
+@dataclass(slots=True)
+class _Suivi:
+    """Ce qu'on sait d'une transcription, et jusqu'où elle a été lue."""
+
+    mtime: float = 0.0
+    taille: int = 0
+    position: int = 0
+    cwd: str = ""
+    distante: bool = False
+    dernier: str = ""  # "user" ou "assistant"
+    arret: str = ""
+    interrompu: bool = False
+    extrait: str = ""
+    renomme: str = ""
+
+    def ajouter(self, brute: bytes) -> bool:
+        """Prend en compte une ligne du fichier. Faux si elle n'est pas complète ou illisible."""
+        try:
+            entree: Any = json.loads(brute)
+        except ValueError:
+            return False
+        if not isinstance(entree, dict) or entree.get("isSidechain"):
+            return True
+        if entree.get("cwd"):
+            self.cwd = entree["cwd"]
+            self.distante = entree.get("entrypoint") == "sdk-cli"
+        if entree.get("type") not in ("user", "assistant"):
+            return True
+        message = entree.get("message") or {}
+        self.dernier = entree["type"]
+        self.arret = message.get("stop_reason") or ""
+        self.interrompu = "[Request interrupted" in json.dumps(message.get("content", ""))[:400]
+        if self.dernier == "assistant":
+            self.extrait = _resumer(_texte_assistant(message)) or self.extrait
+            self.renomme = _titre_renomme(entree) or self.renomme
+        return True
+
+
+_suivis: dict[str, _Suivi] = {}
+
+
+def _suivre(chemin: str) -> _Suivi:
+    """Met à jour le suivi d'une transcription en ne lisant que les octets nouveaux."""
+    st = os.stat(chemin)
+    suivi = _suivis.get(chemin)
+    if suivi is not None and (suivi.mtime, suivi.taille) == (st.st_mtime, st.st_size):
+        return suivi
+    if suivi is None or st.st_size < suivi.position:
+        suivi = _Suivi()  # nouveau fichier, ou fichier réécrit plus court
+    debut = max(suivi.position, st.st_size - _TAILLE_FIN)
+    with open(chemin, "rb") as f:
+        f.seek(debut)
+        donnees = f.read(st.st_size - debut)
+    if debut > suivi.position:  # on arrive au milieu d'une ligne
+        coupe = donnees.find(b"\n") + 1
+        debut += coupe
+        donnees = donnees[coupe:]
+    fin = donnees.rfind(b"\n") + 1
+    for brute in donnees[:fin].split(b"\n"):
+        if brute.strip():
+            suivi.ajouter(brute)
+    # Dernière ligne sans retour : peut-être encore en cours d'écriture, relue sinon au prochain passage
+    reste = donnees[fin:]
+    complet = not reste.strip() or suivi.ajouter(reste)
+    suivi.position = debut + (len(donnees) if complet else fin)
+    suivi.mtime, suivi.taille = st.st_mtime, st.st_size
+    _suivis[chemin] = suivi
+    return suivi
+
+
 def lire_session(chemin: str, maintenant: float, idle_s: float, permission_s: float) -> Session | None:
     try:
-        mtime = os.path.getmtime(chemin)
-        lignes = _lignes_de_fin(chemin)
+        suivi = _suivre(chemin)
     except OSError:
         return None
-
-    cwd = ""
-    dernier: dict | None = None
-    extrait = ""
-    renomme = ""
-    distante = False
-    for brute in reversed(lignes):
-        try:
-            entree = json.loads(brute)
-        except ValueError:
-            continue
-        if not isinstance(entree, dict) or entree.get("isSidechain"):
-            continue
-        if not cwd and entree.get("cwd"):
-            cwd = entree["cwd"]
-            distante = entree.get("entrypoint") == "sdk-cli"
-        if not renomme and entree.get("type") == "assistant":
-            renomme = _titre_renomme(entree)
-        if entree.get("type") in ("user", "assistant"):
-            if dernier is None:
-                dernier = entree
-            if not extrait and entree.get("type") == "assistant":
-                extrait = _texte_assistant(entree.get("message") or {})
-        if dernier is not None and cwd and extrait and renomme:
-            break
-    if dernier is None:
+    if not suivi.dernier:
         return None
 
+    mtime, cwd = suivi.mtime, suivi.cwd
     inactif_depuis = maintenant - mtime
-    message = dernier.get("message") or {}
     if inactif_depuis > idle_s:
         etat = INACTIVE
-    elif dernier.get("type") == "assistant":
-        arret = message.get("stop_reason")
-        if arret == "tool_use":
+    elif suivi.dernier == "assistant":
+        if suivi.arret == "tool_use":
             etat = AUTORISATION if inactif_depuis > permission_s else TRAVAILLE
-        elif arret in ("end_turn", "stop_sequence", "max_tokens"):
+        elif suivi.arret in ("end_turn", "stop_sequence", "max_tokens"):
             etat = ATTEND
         else:
             etat = TRAVAILLE
-    elif "[Request interrupted" in json.dumps(message.get("content", ""))[:400]:
+    elif suivi.interrompu:
         etat = ATTEND
     else:
         etat = TRAVAILLE
 
     projet = os.path.basename(cwd.rstrip("/\\")) if cwd else os.path.basename(os.path.dirname(chemin))
-    if renomme:
-        _titres[chemin] = renomme
+    if suivi.renomme:
+        _titres[chemin] = suivi.renomme
     elif chemin not in _titres:
         _titres[chemin] = _titre_depuis_debut(chemin)
     return Session(
@@ -206,9 +241,9 @@ def lire_session(chemin: str, maintenant: float, idle_s: float, permission_s: fl
         projet=projet or "?",
         etat=etat,
         derniere_activite=mtime,
-        extrait=_resumer(extrait),
+        extrait=suivi.extrait,
         titre=_titres.get(chemin, ""),
-        distante=distante,
+        distante=suivi.distante,
     )
 
 
@@ -216,6 +251,7 @@ def scanner(fenetre_s: float, idle_s: float, permission_s: float) -> list[Sessio
     racine = os.path.join(claude_config_dir(), "projects")
     maintenant = time.time()
     sessions: list[Session] = []
+    vus: set[str] = set()
     try:
         dossiers = list(os.scandir(racine))
     except OSError:
@@ -235,9 +271,12 @@ def scanner(fenetre_s: float, idle_s: float, permission_s: float) -> list[Sessio
                     continue
             except OSError:
                 continue
+            vus.add(f.path)
             s = lire_session(f.path, maintenant, idle_s, permission_s)
             if s is not None:
                 sessions.append(s)
+    for chemin in _suivis.keys() - vus:
+        del _suivis[chemin]
     ordre = {AUTORISATION: 0, ATTEND: 1, TRAVAILLE: 2, INACTIVE: 3}
     sessions.sort(key=lambda s: (ordre.get(s.etat, 9), -s.derniere_activite))
     return sessions

@@ -57,10 +57,10 @@ Projets) ; seule `Hexoria\Centre` reste active.
 | Dock façon macOS : zoom centré, réordonnancement, menu clic droit, se cache sous les fenêtres, ignore les autres bureaux virtuels. Une appli épinglée ouverte a un point sous l'icône, un clic ramène sa fenêtre, et la barre des tâches ne la montre plus en double (`hide_dock_apps`, champ `process` si `launch` ne suffit pas). Au survol, aperçu de toutes ses fenêtres (`preview`). Une appli retirée du dock revient dans la barre des tâches | widget applications, `services/dock/epingles.py`, `services/dock/apercu.py`, `window_flags.hide_on_overlap` |
 | Sessions Claude Code : clic vers l'onglet Windows Terminal (UI Automation) ou le fil claude.ai (session à distance), nom tiré du fil | `widgets/yasb/claude_sessions.py`, `services/claude_sessions/terminal.py` |
 | Mémoire : RAM WSL, vider le cache, arrêter WSL | `widgets/services/memoire/section.py` |
-| Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs) | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
+| Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs). Hors ligne après deux relevés ratés : mention dans la barre et heure des dernières valeurs | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
 | Tâches : ajout et modification directement dans la liste (champ en haut, catégories en puces, Entrée pour ajouter en rafale), plus de fenêtre séparée | `widgets/yasb/todo.py` (`CompositeurTache`) |
 | Fenêtre active : menu (agrandir, réduire, copier le titre, emplacement, fermer) | `widgets/yasb/active_window.py` |
-| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
+| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) arrêté par une veille, reprise proposée et jamais automatique | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
 | Alertes : jour rouge Tempo (pastille + notification la veille), quota Claude à 80 % | `home_assistant.py`, `claude_usage.py` (`tempo-alerte.json`, `claude-alertes.json`) |
 | Mises à jour depuis les releases du fork, winget réparé | update service |
 | Entretien : vérification à chaque push, suivi hebdo de l'officiel | `.github/workflows/`, `.fork/base-officielle` |
@@ -79,7 +79,7 @@ Home Assistant sur `192.168.1.114:8123`, Claude Code et Docker sous WSL Ubuntu.
 « Faire sonner mon téléphone », alarme et portail dans la barre, GitLab (MR), mode
 soirée, GPU, NAS UGREEN, Stream Deck. Styles à ajouter dans styles.css : `.projets-menu`
 (`.chrono-recap`, `.open.chrono`, `.retry`, `.empty.error`), `.projets-widget .chrono`,
-`.claude-usage .widget-container.alerte`.
+`.claude-usage .widget-container.alerte`, `.ha-maison .hors-ligne`, `.ha-menu .hors-ligne`.
 
 À faire côté GitHub par Guillaume : branche par défaut `fr-2.0.9`, autoriser Actions à
 créer des pull requests.

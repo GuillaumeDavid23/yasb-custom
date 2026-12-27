@@ -13,6 +13,7 @@ import logging
 import os
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -45,7 +46,8 @@ class HomeAssistant(QObject):
     """Singleton : un seul relevé partagé, quel que soit le nombre de widgets."""
 
     etats = pyqtSignal(dict)  # entity_id -> état complet
-    erreur = pyqtSignal(str)
+    connexion = pyqtSignal(bool)  # Home Assistant répond de nouveau, ou ne répond plus
+    erreur = pyqtSignal(str)  # une commande n'a pas abouti
 
     _instance: HomeAssistant | None = None
 
@@ -58,6 +60,10 @@ class HomeAssistant(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.dernier: dict[str, dict] = {}
+        self.en_ligne = True
+        self.motif = ""  # pourquoi il est hors ligne, en clair
+        self.derniere_lecture: float | None = None
+        self._echecs = 0
         self._verrou = threading.Lock()
         self._rapides = 0
         self._entites_journalisees = False
@@ -81,17 +87,37 @@ class HomeAssistant(QObject):
                 liste = _requete("GET", "/api/states")
                 etats = {e["entity_id"]: e for e in liste if isinstance(e, dict) and "entity_id" in e}
                 self.dernier = etats
+                self.derniere_lecture = time.time()
+                self._noter_succes()
                 if not self._entites_journalisees:
                     self._entites_journalisees = True
                     self._journaliser(etats)
                 self.etats.emit(etats)
             except (urllib.error.URLError, OSError, ValueError) as e:
-                logging.warning("Home Assistant injoignable : %s", e)
-                self.erreur.emit(str(e))
+                self._noter_echec(e)
             finally:
                 self._verrou.release()
 
         threading.Thread(target=tache, daemon=True, name="HomeAssistant").start()
+
+    def _noter_succes(self) -> None:
+        self._echecs = 0
+        if not self.en_ligne:
+            self.en_ligne = True
+            self.motif = ""
+            logging.info("Home Assistant répond de nouveau")
+            self.connexion.emit(True)
+
+    def _noter_echec(self, e: Exception) -> None:
+        """Hors ligne au deuxième échec de suite : un seul relevé perdu n'est pas une panne."""
+        self._echecs += 1
+        if not self.en_ligne or (self._echecs < 2 and self.dernier):
+            return
+        refuse = isinstance(e, urllib.error.HTTPError) and e.code in (401, 403)
+        self.motif = "refuse le jeton d'accès" if refuse else "ne répond pas"
+        self.en_ligne = False
+        logging.warning("Home Assistant %s : %s", self.motif, e)
+        self.connexion.emit(False)
 
     @staticmethod
     def _journaliser(etats: dict[str, dict]) -> None:
