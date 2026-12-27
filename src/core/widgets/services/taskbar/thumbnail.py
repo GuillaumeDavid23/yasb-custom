@@ -16,6 +16,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
+from core.utils.traduction import brut
 from core.utils.utilities import refresh_widget_style
 from core.utils.win32.backdrop import enable_blur
 from core.utils.win32.bindings.dwmapi import (
@@ -36,6 +37,7 @@ from core.utils.win32.window_actions import close_application
 from core.widgets.services.taskbar.peek import activate_live_preview, exclude_from_peek, is_live_preview_available
 
 if TYPE_CHECKING:
+    from core.widgets.services.dock.apercu import ApercuDock
     from core.widgets.yasb.taskbar import TaskbarWidget
 
 logger = logging.getLogger("taskbar_thumbnail")
@@ -220,7 +222,7 @@ class PreviewItem(QFrame):
             self.title_label.setText("")
             return
         elided_text = QFontMetrics(self.title_label.font()).elidedText(self.title, Qt.TextElideMode.ElideRight, avail)
-        self.title_label.setText(elided_text)
+        self.title_label.setText(brut(elided_text))
 
     def natural_width(self) -> int:
         """Width the header needs to show the whole title next to the icon and the close button."""
@@ -709,7 +711,7 @@ class TaskbarThumbnailManager:
 
     def __init__(
         self,
-        taskbar_widget: TaskbarWidget,
+        taskbar_widget: TaskbarWidget | ApercuDock,
         width: int,
         padding: int,
         margin: int,

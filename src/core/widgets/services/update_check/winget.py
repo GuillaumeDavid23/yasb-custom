@@ -239,6 +239,9 @@ def _parse_table(
             continue
         if " " in pkg_id:
             continue
+        # YASB has its own updater, which never moves YASB 2 to YASB 3
+        if pkg_id == "AmN.yasb":
+            continue
         if not any(ch.isdigit() for ch in version):
             continue
 
@@ -309,9 +312,7 @@ def upgrade_packages(package_ids: list[str]) -> None:
         fd, script_path = tempfile.mkstemp(prefix="yasb-maj-", suffix=".ps1")
         with os.fdopen(fd, "w", encoding="utf-8-sig") as f:
             f.write("\r\n".join(lines))
-        command = (
-            f'start "Mises à jour" "{powershell}" -NoExit -ExecutionPolicy Bypass -File "{script_path}"'
-        )
+        command = f'start "Mises à jour" "{powershell}" -NoExit -ExecutionPolicy Bypass -File "{script_path}"'
     else:
         command = f'start "Mises à jour" "{powershell}" -NoExit -Command "winget upgrade --all --include-unknown"'
     subprocess.Popen(command, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)

@@ -10,7 +10,10 @@ nouvelle conversation reprenne sans rien perdre. L'entretien du fork est dans
 - Tout en français : interface, commits, commentaires, noms de variables ajoutées.
 - Jamais de tiret cadratin dans les textes écrits pour Guillaume.
 - Commits signés `Guillaume David <pro@hexoria.fr>`, push sur `fr-2.0.9` : le PC
-  récupère le commit en moins de 30 s et redémarre YASB seul (mode dev).
+  applique le commit dès que « Vérification du code » est verte (une minute environ) et
+  redémarre YASB seul (mode dev). Un commit qui plante au démarrage est annulé tout seul.
+- Un texte venu de Guillaume ou d'une appli (tâche, projet, titre...) se donne à Qt avec
+  `brut(...)`, sinon il est traduit. Un fichier de réglages s'écrit avec `core/utils/fichiers.py`.
 - Vérifier avant de pousser : `ruff check`, compilation. Un fichier qui ne compile pas
   ne déclenche aucun redémarrage sur le PC.
 - Ne jamais afficher ni saisir `HA_TOKEN` (dans `~/.config/yasb/.env`).
@@ -45,19 +48,20 @@ Projets) ; seule `Hexoria\Centre` reste active.
 | Domaine | Fichiers |
 |---|---|
 | Traduction (setters Qt et `QPainter.drawText` interceptés) | `core/utils/traduction.py`, `translations/fr.json` |
-| Mode dev : rechargement, git pull 30 s, mesure CPU/RAM, profileur | `core/utils/mode_dev.py` |
+| Mode dev : rechargement, mesure CPU/RAM, profileur | `core/utils/mode_dev.py` |
+| Mises à jour vérifiées avant d'être appliquées, retour au dernier code sain après un plantage (`.config/yasb/mise-a-jour.json`) | `core/utils/mises_a_jour_dev.py`, `secours.py` |
 | `.env` fait foi à chaque redémarrage | `env.py` |
 | Thème jour/nuit sur le soleil (Boufflers), fonds d'écran | `core/utils/theme_auto.py` |
 | Barre Windows cachée (`YASB_HIDE_TASKBAR`) | barre_windows |
 | Fenêtres : fondu + glissement 180 ms, menus qui se ferment au clic ailleurs | `core/utils/utilities.py` (PopupWidget) |
-| Dock façon macOS : zoom centré, réordonnancement, menu clic droit, se cache sous les fenêtres, ignore les autres bureaux virtuels. Une appli épinglée ouverte a un point sous l'icône, un clic ramène sa fenêtre, et la barre des tâches ne la montre plus en double (`hide_dock_apps`, champ `process` si `launch` ne suffit pas) | widget applications, `services/dock/epingles.py`, `window_flags.hide_on_overlap` |
+| Dock façon macOS : zoom centré, réordonnancement, menu clic droit, se cache sous les fenêtres, ignore les autres bureaux virtuels. Une appli épinglée ouverte a un point sous l'icône, un clic ramène sa fenêtre, et la barre des tâches ne la montre plus en double (`hide_dock_apps`, champ `process` si `launch` ne suffit pas). Au survol, aperçu de toutes ses fenêtres (`preview`). Une appli retirée du dock revient dans la barre des tâches | widget applications, `services/dock/epingles.py`, `services/dock/apercu.py`, `window_flags.hide_on_overlap` |
 | Sessions Claude Code : clic vers l'onglet Windows Terminal (UI Automation) ou le fil claude.ai (session à distance), nom tiré du fil | `widgets/yasb/claude_sessions.py`, `services/claude_sessions/terminal.py` |
 | Mémoire : RAM WSL, vider le cache, arrêter WSL | `widgets/services/memoire/section.py` |
-| Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs) | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
+| Home Assistant : Maison (jauge thermostat, énergie, Tempo, bureau, commandes, scripts) et Appareils (batteries téléphone, montre, écouteurs). Hors ligne après deux relevés ratés : mention dans la barre et heure des dernières valeurs | `widgets/yasb/home_assistant.py`, `widgets/services/home_assistant/client.py` |
 | Tâches : ajout et modification directement dans la liste (champ en haut, catégories en puces, Entrée pour ajouter en rafale), plus de fenêtre séparée | `widgets/yasb/todo.py` (`CompositeurTache`) |
 | Barre du haut allégée : le Grouper replie les outils derrière « ••• », `collapse_options.auto_show` fait réapparaître ceux qui ont quelque chose à signaler (`BaseWidget._signaler_utile`) | `widgets/yasb/grouper.py`, `widgets/base.py` |
 | Fenêtre active : menu (agrandir, réduire, copier le titre, emplacement, fermer) | `widgets/yasb/active_window.py` |
-| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
+| Projets WSL : recherche, branche git, favoris, Claude / VS Code / PhpStorm / dossier, chrono de facturation (`chrono.json`) arrêté par une veille, reprise proposée et jamais automatique | `widgets/yasb/projets.py`, `widgets/services/chrono/chrono.py` |
 | Alertes : jour rouge Tempo (pastille + notification la veille), quota Claude à 80 % | `home_assistant.py`, `claude_usage.py` (`tempo-alerte.json`, `claude-alertes.json`) |
 | Mises à jour depuis les releases du fork, winget réparé | update service |
 | Entretien : vérification à chaque push, suivi hebdo de l'officiel | `.github/workflows/`, `.fork/base-officielle` |
@@ -76,7 +80,7 @@ Home Assistant sur `192.168.1.114:8123`, Claude Code et Docker sous WSL Ubuntu.
 « Faire sonner mon téléphone », alarme et portail dans la barre, GitLab (MR), mode
 soirée, GPU, NAS UGREEN, Stream Deck. Styles à ajouter dans styles.css : `.projets-menu`
 (`.chrono-recap`, `.open.chrono`, `.retry`, `.empty.error`), `.projets-widget .chrono`,
-`.claude-usage .widget-container.alerte`.
+`.claude-usage .widget-container.alerte`, `.ha-maison .hors-ligne`, `.ha-menu .hors-ligne`.
 
 À faire côté GitHub par Guillaume : branche par défaut `fr-2.0.9`, autoriser Actions à
 créer des pull requests.

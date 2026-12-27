@@ -494,11 +494,11 @@ class ClockWidget(BaseWidget):
         org_locale_ctype: LocaleSetting | None
         try:
             org_locale_time = locale.setlocale(locale.LC_TIME)
-        except (locale.Error, ValueError):
+        except locale.Error, ValueError:
             org_locale_time = None
         try:
             org_locale_ctype = locale.setlocale(locale.LC_CTYPE)
-        except (locale.Error, ValueError):
+        except locale.Error, ValueError:
             org_locale_ctype = None
 
         try:
@@ -521,7 +521,7 @@ class ClockWidget(BaseWidget):
 
         try:
             locale.setlocale(locale.LC_TIME, org_locale_time)
-        except (locale.Error, ValueError):
+        except locale.Error, ValueError:
             pass
         if org_locale_ctype:
             try:

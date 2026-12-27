@@ -22,6 +22,8 @@ import os
 import threading
 from datetime import UTC, date, datetime, timedelta
 
+from core.utils import mode_dev
+from core.utils.fichiers import ecrire_texte
 from settings import DEFAULT_CONFIG_DIRECTORY
 
 DEBUT = "/* THEME-NUIT:DEBUT (géré automatiquement, ne pas modifier) */"
@@ -117,8 +119,8 @@ def _appliquer_css(periode: str) -> bool:
         nouveau = texte.rstrip() + "\n\n" + bloc + "\n"
     if nouveau == texte:
         return False
-    with open(styles, "w", encoding="utf-8") as f:
-        f.write(nouveau)
+    ecrire_texte(styles, nouveau)
+    mode_dev.deja_applique(styles)
     return True
 
 

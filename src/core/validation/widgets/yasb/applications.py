@@ -12,6 +12,18 @@ class AppConfig(CustomBaseModel):
     process: str | list[str] | None = None
 
 
+class ApercuConfig(CustomBaseModel):
+    """Miniatures des fenêtres ouvertes au survol d'une icône (mêmes réglages que la barre des tâches)."""
+
+    enabled: bool = True
+    width: int = Field(default=280, ge=100)
+    delay: int = Field(default=350, ge=0)
+    padding: int = 8
+    margin: int = 12
+    blur: bool = True
+    peek: bool = False
+
+
 class ApplicationsWidgetConfig(CustomBaseModel):
     label: str
     class_name: str = ""
@@ -23,3 +35,5 @@ class ApplicationsWidgetConfig(CustomBaseModel):
     hover_zoom: float = Field(default=1.0, ge=1.0, le=2.0)
     # Point sous l'icône d'une appli ouverte ; un clic ramène sa fenêtre au lieu d'en ouvrir une autre
     show_running: bool = True
+    # Aperçu des fenêtres au survol (il faut show_running)
+    preview: ApercuConfig = ApercuConfig()

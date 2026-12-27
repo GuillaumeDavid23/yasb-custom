@@ -20,10 +20,12 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QWidget
 
+from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.win32.system_function import function_map
 from core.validation.widgets.yasb.applications import ApplicationsWidgetConfig
 from core.widgets.base import BaseWidget
+from core.widgets.services.dock.apercu import ApercuDock
 from core.widgets.services.dock.epingles import (
     Correspondance,
     cache_aumid,
@@ -49,8 +51,7 @@ def _lire_preferences() -> dict:
 
 def _ecrire_preferences(prefs: dict) -> None:
     try:
-        with open(_FICHIER_DOCK, "w", encoding="utf-8") as f:
-            json.dump(prefs, f, ensure_ascii=False, indent=2)
+        ecrire_json(_FICHIER_DOCK, prefs)
     except OSError as e:
         logging.warning("Dock : préférences non enregistrées : %s", e)
 
@@ -71,13 +72,16 @@ class ApplicationsWidget(BaseWidget):
         # Fenêtres ouvertes de chaque icône, la plus récemment active en premier
         self._fenetres: dict[ClickableLabel, list[int]] = {}
         self._suivi_fenetres = False
+        self.apercu: ApercuDock | None = None
 
         # Construct container
         self._init_container()
         self._update_label()
         if self.config.show_running:
             # La barre des tâches n'affiche plus ces applis : le dock les remplace
-            registre().declarer(self, [lab.correspondance for lab in self._labels])
+            self._declarer()
+            if config.preview.enabled:
+                self.apercu = ApercuDock(self, config.preview)
         self.setAcceptDrops(True)
         # widget_name est connu après la construction : préférences appliquées juste après
         QTimer.singleShot(0, self._appliquer_preferences)
@@ -143,6 +147,28 @@ class ApplicationsWidget(BaseWidget):
             if lab.container is not None:
                 lab.container.setVisible(lab.nom not in retires)
 
+        self._reclasser()
+
+    def _declarer(self) -> None:
+        """Annonce les icônes visibles à la barre des tâches. Une appli retirée du dock n'en fait
+        plus partie : ses fenêtres doivent réapparaître dans la barre des tâches."""
+        registre().declarer(self, [lab.correspondance for lab in self._visibles()])
+
+    def _reclasser(self) -> None:
+        """Icônes retirées ou réaffichées : le dock et la barre des tâches se partagent de nouveau
+        les fenêtres ouvertes."""
+        if not self.config.show_running:
+            return
+        if self._suivi_fenetres:
+            from core.widgets.services.taskbar.window_manager import get_shared_task_manager
+
+            self._fenetres.clear()
+            for lab in self._labels:
+                lab.set_ouverte(False)
+            for hwnd, fenetre in list(get_shared_task_manager().get_windows().items()):
+                self._on_window_added(hwnd, fenetre.as_dict())
+        self._declarer()
+
     def _enregistrer(self) -> None:
         prefs = _lire_preferences()
         entree = prefs.setdefault(self._cle(), {})
@@ -171,12 +197,14 @@ class ApplicationsWidget(BaseWidget):
             label.container.setVisible(False)
         self.survol(None)
         self._enregistrer()
+        self._reclasser()
 
     def tout_reafficher(self) -> None:
         for lab in self._labels:
             if lab.container is not None:
                 lab.container.setVisible(True)
         self._enregistrer()
+        self._reclasser()
 
     def nb_retires(self) -> int:
         return sum(1 for lab in self._labels if lab.container is not None and lab.container.isHidden())
@@ -319,7 +347,7 @@ class ApplicationsWidget(BaseWidget):
     def _label_de(self, hwnd: int, window_data: dict[str, Any]) -> ClickableLabel | None:
         if not fenetre_valide(window_data):
             return None
-        for lab in self._labels:
+        for lab in self._visibles():
             if correspond(hwnd, window_data, lab.correspondance):
                 return lab
         return None
@@ -464,6 +492,11 @@ class ClickableLabel(QLabel):
         self._anim_saut.setKeyValueAt(0.85, 0.3)
         self._anim_saut.setKeyValueAt(1.0, 0.0)
 
+    def image(self) -> QPixmap | None:
+        """Image de l'icône, pour l'aperçu des fenêtres ; rien quand c'est un glyphe."""
+        pm = self._source if self._source is not None else self.pixmap()
+        return None if pm.isNull() else pm
+
     def set_ouverte(self, ouverte: bool) -> None:
         if ouverte != self._ouverte:
             self._ouverte = ouverte
@@ -547,16 +580,23 @@ class ClickableLabel(QLabel):
     def enterEvent(self, event: QEnterEvent | None) -> None:
         if self.parent_widget is not None:
             self.parent_widget.survol(self)
+            if self.parent_widget.apercu is not None:
+                self.parent_widget.apercu.entrer(self)
         super().enterEvent(event)
 
     @override
     def leaveEvent(self, a0) -> None:
         if self.parent_widget is not None:
             self.parent_widget.survol(None)
+            if self.parent_widget.apercu is not None:
+                self.parent_widget.apercu.sortir()
         super().leaveEvent(a0)
 
     @override
     def mousePressEvent(self, ev: QMouseEvent | None) -> None:
+        # Clic, glisser ou menu : l'aperçu laisse la place
+        if self.parent_widget is not None and self.parent_widget.apercu is not None:
+            self.parent_widget.apercu.fermer()
         if ev is not None:
             if ev.button() == Qt.MouseButton.LeftButton:
                 self._appui = ev.position().toPoint()

@@ -24,6 +24,7 @@ from core.utils.icons.extract import get_stock_icon
 from core.utils.icons.service import IconService, WindowIcon
 from core.utils.qobject import is_valid_qobject
 from core.utils.tooltip import set_tooltip
+from core.utils.traduction import brut
 from core.utils.utilities import refresh_widget_style
 from core.utils.win32.bindings.user32 import GetForegroundWindow, IsIconic, IsWindow
 from core.utils.win32.constants import KnownCLSID
@@ -864,7 +865,7 @@ class TaskbarWidget(BaseWidget):
 
         # Use original tooltip setting for pinned apps (not affected by preview)
         if self._tooltip_enabled:
-            set_tooltip(container, title, delay=0)
+            set_tooltip(container, brut(title), delay=0)
 
         return container
 
@@ -998,9 +999,9 @@ class TaskbarWidget(BaseWidget):
         if icon_label and icon:
             icon_label.setPixmap(icon)
         if title_label:
-            title_label.setText(self._format_title(title))
+            title_label.setText(brut(self._format_title(title)))
         if self._tooltip and title:
-            set_tooltip(container, title, delay=0)
+            set_tooltip(container, brut(title), delay=0)
 
         group_cls = self.get_container_class(hwnd)
         was_grouped = "grouped" in (container.property("class") or "")
@@ -1717,7 +1718,7 @@ class TaskbarWidget(BaseWidget):
                 if title_label:
                     formatted_title = self._format_title(title)
                     if title_label.text() != formatted_title:
-                        title_label.setText(formatted_title)
+                        title_label.setText(brut(formatted_title))
                 if self.config.title_label.show == "focused" and title_wrapper:
                     if not self._context_menu_open:
                         desired_visible = self._get_title_visibility(hwnd)
@@ -1751,7 +1752,7 @@ class TaskbarWidget(BaseWidget):
 
         # Update the tooltip if enabled
         if self._tooltip and title:
-            set_tooltip(widget, title, delay=0)
+            set_tooltip(widget, brut(title), delay=0)
 
     def _refresh_title_visibility(self, hwnd: int) -> None:
         if not (self.config.title_label.enabled and self.config.title_label.show == "focused"):
@@ -2025,7 +2026,7 @@ class TaskbarWidget(BaseWidget):
             except Exception:
                 pass
 
-            title_label = QLabel(self._format_title(title))
+            title_label = QLabel(brut(self._format_title(title)))
             title_label.setProperty("class", "app-title")
             title_label.setProperty("hwnd", hwnd)
             try:
@@ -2060,7 +2061,7 @@ class TaskbarWidget(BaseWidget):
         outer_layout.addWidget(content_wrapper)
 
         if self._tooltip:
-            set_tooltip(container, title, delay=0)
+            set_tooltip(container, brut(title), delay=0)
 
         return container
 

@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
 import re
 import subprocess
 import threading
+import time
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -17,6 +19,7 @@ from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from core.utils.fichiers import ecrire_json
 from core.utils.tooltip import set_tooltip
 from core.utils.utilities import PopupWidget, ToastNotifier
 from core.validation.widgets.yasb.home_assistant import AppareilsConfig, MaisonConfig
@@ -41,6 +44,10 @@ _ACTIONS = {
     "fan": "Ventile",
     "preheating": "Préchauffe",
 }
+# Commande à confirmer : durée d'attente du second clic, et délai avant de l'accepter pour
+# qu'un double-clic ne confirme pas tout seul (secondes)
+_CONFIRMATION_S = 5.0
+_ANTI_DOUBLE_CLIC_S = 0.4
 _TEMPO = {"blue": ("Bleu", "bleu"), "white": ("Blanc", "blanc"), "red": ("Rouge", "rouge")}
 # Date du dernier jour rouge annoncé : survit aux redémarrages du mode dev
 _FICHIER_TEMPO = os.path.join(DEFAULT_CONFIG_DIRECTORY, "tempo-alerte.json")
@@ -103,6 +110,43 @@ class _BaseHa(BaseWidget):
             for cle, valeur in valeurs.items():
                 texte = texte.replace("{" + cle + "}", valeur)
             widgets[i].setText(texte)
+
+    # ----- Home Assistant hors ligne -----
+
+    def _suivre_connexion(self) -> None:
+        HomeAssistant.instance().connexion.connect(self._sur_connexion)
+
+    def _sur_connexion(self, _en_ligne: bool) -> None:
+        try:
+            self._mettre_a_jour()
+            if self._menu_ouvert():
+                self._remplir()
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _message_hors_ligne() -> str:
+        """Vide tant que Home Assistant répond."""
+        if not configure():
+            return ""
+        ha = HomeAssistant.instance()
+        if ha.en_ligne:
+            return ""
+        texte = f"Home Assistant {ha.motif}."
+        if ha.derniere_lecture is not None:
+            texte += f" Valeurs de {datetime.fromtimestamp(ha.derniere_lecture):%H:%M}."
+        return texte
+
+    def _bandeau_hors_ligne(self, layout: QVBoxLayout) -> None:
+        message = self._message_hors_ligne()
+        if not message:
+            return
+        bandeau = QLabel(message)
+        bandeau.setWordWrap(True)
+        bandeau.setProperty("class", "hors-ligne")
+        # style par défaut, surchargeable par .ha-menu .hors-ligne
+        bandeau.setStyleSheet("color: #ff8a9b; font-size: 12px; padding: 10px 16px 4px 16px;")
+        layout.addWidget(bandeau)
 
     def _basculer_libelle(self) -> None:
         self._show_alt_label = not self._show_alt_label
@@ -193,6 +237,12 @@ class MaisonWidget(_BaseHa):
         super().__init__(class_name=f"ha-maison {config.class_name}")
         self.config = config
         self._etats: dict[str, dict] = {}
+        # Commande qui attend son second clic : (entité, heure du premier). Gardée ici et non sur le
+        # bouton, que chaque relevé de Home Assistant détruit et recrée.
+        self._a_confirmer: tuple[str, float] | None = None
+        self._timer_confirmation = QTimer(self)
+        self._timer_confirmation.setSingleShot(True)
+        self._timer_confirmation.timeout.connect(self._annuler_confirmation)
         self._preparer(config)
         self._icone_toast = os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png")
         # Pastille jour rouge : style par défaut, surchargeable par .ha-maison .tempo-alerte
@@ -201,8 +251,17 @@ class MaisonWidget(_BaseHa):
         self._pastille_tempo.setStyleSheet("color: #e5484d; font-size: 10px; padding: 0 0 0 4px;")
         self._pastille_tempo.hide()
         self._widget_container_layout.addWidget(self._pastille_tempo)
+        self._marque_hors_ligne = QLabel("hors ligne")
+        self._marque_hors_ligne.setProperty("class", "hors-ligne")
+        self._marque_hors_ligne.setStyleSheet("color: #ff8a9b; font-size: 10px; padding: 0 0 0 5px;")
+        self._marque_hors_ligne.hide()
+        self._widget_container_layout.addWidget(self._marque_hors_ligne)
+        # État avant chaque commande affichée d'avance, remis en place si elle échoue
+        self._avant_commande: dict[str, dict] = {}
         self._ha = HomeAssistant.instance()
         self._ha.etats.connect(self._sur_etats)
+        self._ha.erreur.connect(self._sur_erreur)
+        self._suivre_connexion()
         if self._ha.dernier:
             self._etats = self._ha.dernier
         self._mettre_a_jour()
@@ -238,8 +297,7 @@ class MaisonWidget(_BaseHa):
         except OSError, ValueError:
             pass
         try:
-            with open(_FICHIER_TEMPO, "w", encoding="utf-8") as f:
-                json.dump({"jour": jour}, f)
+            ecrire_json(_FICHIER_TEMPO, {"jour": jour})
         except OSError as e:
             logging.debug("Maison : %s non enregistré : %s", _FICHIER_TEMPO, e)
         try:
@@ -259,8 +317,25 @@ class MaisonWidget(_BaseHa):
                 return e
         return None
 
+    def _retenir(self, e: dict) -> None:
+        self._avant_commande.setdefault(e["entity_id"], copy.deepcopy(e))
+
+    def _sur_erreur(self, _detail: str) -> None:
+        self._etats.update(self._avant_commande)
+        self._avant_commande.clear()
+        self._sur_connexion(False)
+        try:
+            ToastNotifier().show(
+                self._icone_toast,
+                "Commande non confirmée",
+                "Home Assistant n'a pas confirmé la commande. Vérifie l'état avant de réessayer.",
+            )
+        except Exception as e:
+            logging.debug("Maison : notification impossible : %s", e)
+
     def _sur_etats(self, etats: dict) -> None:
         self._etats = etats
+        self._avant_commande.clear()
         try:
             self._mettre_a_jour()
             if self._menu_ouvert():
@@ -286,7 +361,11 @@ class MaisonWidget(_BaseHa):
         )
         self._widget_container.setProperty("class", f"widget-container {etat}".strip())
         self._widget_container.setStyleSheet(self._widget_container.styleSheet())
-        if self.config.tooltip and c:
+        hors_ligne = self._message_hors_ligne()
+        self._marque_hors_ligne.setVisible(bool(hors_ligne))
+        if self.config.tooltip and hors_ligne:
+            set_tooltip(self._widget_container, hors_ligne)
+        elif self.config.tooltip and c:
             set_tooltip(
                 self._widget_container,
                 f"{a.get('friendly_name', 'Chauffage')} : {_nombre(a.get('current_temperature'), 1, ' °C')}, "
@@ -304,6 +383,7 @@ class MaisonWidget(_BaseHa):
             return
         cible = round((actuelle + delta) / self.config.step) * self.config.step
         cible = max(float(a.get("min_temp", 5)), min(float(a.get("max_temp", 35)), cible))
+        self._retenir(c)
         a["temperature"] = cible  # affichage immédiat, confirmé au prochain relevé
         self._remplir()
         self._ha.appeler("climate", "set_temperature", {"entity_id": c["entity_id"], "temperature": cible})
@@ -311,6 +391,7 @@ class MaisonWidget(_BaseHa):
     def _mode(self, mode: str) -> None:
         c = self._climat()
         if c:
+            self._retenir(c)
             c["state"] = mode
             self._remplir()
             self._ha.appeler("climate", "set_hvac_mode", {"entity_id": c["entity_id"], "hvac_mode": mode})
@@ -454,6 +535,7 @@ class MaisonWidget(_BaseHa):
             return
         dom = cmd.entity.split(".", 1)[0]
         st = e.get("state")
+        self._retenir(e)
         if dom in ("script", "scene"):
             self._ha.appeler(dom, "turn_on", {"entity_id": cmd.entity})
         elif dom in ("light", "switch", "fan", "input_boolean"):
@@ -468,6 +550,25 @@ class MaisonWidget(_BaseHa):
         else:
             return
         self._remplir()
+
+    def _confirmer(self, cmd: Any) -> None:
+        """Premier clic : demande confirmation. Second clic sur la même commande : agit."""
+        maintenant = time.monotonic()
+        if self._a_confirmer is not None and self._a_confirmer[0] == cmd.entity:
+            if maintenant - self._a_confirmer[1] < _ANTI_DOUBLE_CLIC_S:
+                return
+            self._a_confirmer = None
+            self._timer_confirmation.stop()
+            self._agir(cmd)
+            return
+        self._a_confirmer = (cmd.entity, maintenant)
+        self._timer_confirmation.start(int(_CONFIRMATION_S * 1000))
+        self._remplir()
+
+    def _annuler_confirmation(self) -> None:
+        self._a_confirmer = None
+        if self._menu_ouvert():
+            self._remplir()
 
     def _tuile_commande(self, cmd: Any) -> QPushButton | None:
         e = self._etats.get(cmd.entity)
@@ -493,7 +594,8 @@ class MaisonWidget(_BaseHa):
         lay.addWidget(ic)
         txt = QVBoxLayout()
         txt.setSpacing(0)
-        l1 = QLabel(nom)
+        attend = cmd.confirm and self._a_confirmer is not None and self._a_confirmer[0] == cmd.entity
+        l1 = QLabel("Cliquer pour confirmer" if attend else nom)
         l1.setProperty("class", "command-name")
         txt.addWidget(l1)
         if etat and dom not in ("script", "scene"):
@@ -506,18 +608,7 @@ class MaisonWidget(_BaseHa):
         if cliquable:
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             if cmd.confirm:
-
-                def confirmer(_=False, c=cmd, bouton=b, texte=l1, nom=nom) -> None:
-                    if bouton.property("armed"):
-                        self._agir(c)
-                        return
-                    bouton.setProperty("armed", True)
-                    texte.setText("Cliquer pour confirmer")
-                    QTimer.singleShot(
-                        4000, lambda: (bouton.setProperty("armed", False), texte.setText(nom)) if bouton else None
-                    )
-
-                b.clicked.connect(confirmer)
+                b.clicked.connect(partial(self._confirmer, cmd))
             else:
                 b.clicked.connect(partial(self._agir, cmd))
         else:
@@ -571,7 +662,10 @@ class MaisonWidget(_BaseHa):
         if not configure():
             self._non_configure(layout)
             return
+        self._bandeau_hors_ligne(layout)
         if not self._etats:
+            if self._message_hors_ligne():
+                return
             attente = QLabel("Connexion à Home Assistant…")
             attente.setProperty("class", "empty")
             layout.addWidget(attente)
@@ -822,6 +916,7 @@ class AppareilsWidget(_BaseHa):
         if configure():
             self._ha = HomeAssistant.instance()
             self._ha.etats.connect(self._sur_etats)
+            self._suivre_connexion()
             self._etats = self._ha.dernier
         if config.bluetooth:
             self._timer_bt = QTimer(self)
@@ -930,11 +1025,11 @@ class AppareilsWidget(_BaseHa):
         self._widget_container.setProperty("class", f"widget-container {classe}".strip())
         self._widget_container.setStyleSheet(self._widget_container.styleSheet())
         if self.config.tooltip:
-            set_tooltip(
-                self._widget_container,
-                "\n".join(f"{a['nom']} : {a['niveau']} %{' (en charge)' if a['charge'] else ''}" for a in apps)
-                or "Aucun appareil",
-            )
+            lignes = [f"{a['nom']} : {a['niveau']} %{' (en charge)' if a['charge'] else ''}" for a in apps]
+            hors_ligne = self._message_hors_ligne()
+            if hors_ligne:
+                lignes.append(hors_ligne)
+            set_tooltip(self._widget_container, "\n".join(lignes) or "Aucun appareil")
 
     def _alerter(self) -> None:
         if not self.config.notifications:
@@ -962,6 +1057,7 @@ class AppareilsWidget(_BaseHa):
         layout.addWidget(self._entete("Appareils", f"{len(apps)} connecté{'s' if len(apps) > 1 else ''}"))
         if not configure() and not apps:
             self._non_configure(layout)
+        self._bandeau_hors_ligne(layout)
         if not apps:
             vide = QLabel("Aucun appareil ne remonte sa batterie pour l'instant.")
             vide.setProperty("class", "empty")

@@ -1,5 +1,8 @@
 """Mode dev : YASB lancé depuis les sources redémarre tout seul quand le code change.
 
+Les commits du fork sont récupérés une fois vérifiés (mises_a_jour_dev), et un code qui plante
+au démarrage est annulé (secours).
+
 Activé par YASB_DEV_RELOAD=1 dans ~/.config/yasb/.env, uniquement hors version installée.
 Un fichier .py qui ne compile pas ne déclenche pas de redémarrage : l'erreur est
 journalisée et la barre actuelle continue de tourner jusqu'à la correction.
@@ -10,9 +13,10 @@ from __future__ import annotations
 import logging
 import os
 import py_compile
-import subprocess
 import threading
 
+import secours
+from core.utils import mises_a_jour_dev
 from settings import IS_FROZEN, SCRIPT_PATH
 
 _EXTENSIONS = (".py", ".json")
@@ -20,6 +24,7 @@ _IGNORES = {"__pycache__", "build", "dist", ".venv", "venv"}
 _INTERVALLE_MS = 1000
 
 _INTERVALLE_PULL_MS = 30_000
+_DELAI_CONFIRMATION_MS = 60_000
 
 _timer = None
 _timer_pull = None
@@ -122,6 +127,15 @@ def _surveiller() -> bool:
 _config_mtimes: dict[str, float] = {}
 
 
+def deja_applique(chemin: str) -> None:
+    """À appeler après avoir écrit soi-même un fichier de configuration que YASB recharge à
+    chaud (thème jour/nuit dans styles.css) : le redémarrage complet serait inutile."""
+    try:
+        _config_mtimes[chemin] = os.path.getmtime(chemin)
+    except OSError:
+        pass
+
+
 def _config_modifiee() -> str | None:
     """Les modifications faites depuis une autre machine (partage, bridge) n'émettent pas
     toujours d'événement système : on compare aussi les dates de config.yaml, styles.css, .env."""
@@ -143,6 +157,8 @@ def _config_modifiee() -> str | None:
 
 def _verifier() -> None:
     global _etat
+    if mises_a_jour_dev.application.is_set():
+        return
     nom = _config_modifiee()
     if nom:
         from core.utils.controller import reload_application
@@ -175,24 +191,15 @@ def _verifier() -> None:
 
 def _git_pull() -> None:
     """Récupère les commits poussés sur le fork ; le changement de fichiers déclenche ensuite
-    le redémarrage par la surveillance habituelle. Ne touche à rien en cas de modifs locales."""
+    le redémarrage par la surveillance habituelle."""
     if not _pull_en_cours.acquire(blocking=False):
         return
-    depot = os.path.dirname(SCRIPT_PATH)
 
     def tache() -> None:
         try:
-            r = subprocess.run(
-                ["git", "-C", depot, "pull", "--ff-only", "--quiet"],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if r.returncode != 0 and r.stderr.strip():
-                logging.warning("Mode dev : git pull a échoué : %s", r.stderr.strip())
+            mises_a_jour_dev.verifier()
         except Exception as e:
-            logging.warning("Mode dev : git pull impossible : %s", e)
+            logging.warning("Mode dev : mise à jour impossible : %s", e)
         finally:
             _pull_en_cours.release()
 
@@ -283,6 +290,26 @@ def _profiler(duree_s: float = 60.0, pas_s: float = 0.01) -> None:
     threading.Thread(target=tache, daemon=True, name="ModeDevProfil").start()
 
 
+def _annoncer_retour() -> None:
+    """Après un retour automatique : dit pourquoi la dernière mise à jour n'est pas là."""
+    etat = secours.lire_etat()
+    motif = etat.pop("motif", None)
+    if not motif:
+        return
+    logging.warning("Mode dev : %s annulé, il plantait au démarrage (%s)", etat.get("refuse", "")[:8], motif)
+    try:
+        secours.ecrire_etat(etat)
+        from core.utils.utilities import ToastNotifier
+
+        ToastNotifier().show(
+            os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png"),
+            "Mise à jour de YASB annulée",
+            "La nouvelle version plantait au démarrage. La précédente est de retour, le détail est dans yasb.log.",
+        )
+    except Exception as e:
+        logging.warning("Mode dev : annonce impossible : %s", e)
+
+
 def demarrer() -> None:
     global _timer, _etat
     if IS_FROZEN or os.environ.get("YASB_DEV_RELOAD", "").strip().lower() not in ("1", "true", "oui", "yes"):
@@ -300,6 +327,8 @@ def demarrer() -> None:
         _timer_pull.timeout.connect(_git_pull)
         _timer_pull.start(_INTERVALLE_PULL_MS)
         _git_pull()
+        QTimer.singleShot(_DELAI_CONFIRMATION_MS, secours.confirmer)
+        _annoncer_retour()
     if os.environ.get("YASB_DEV_MESURE", "1").strip().lower() not in ("0", "false", "non", "no"):
         global _timer_mesure
         _timer_mesure = QTimer()

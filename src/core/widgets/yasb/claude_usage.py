@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QCloseEvent, QResizeEvent
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
+from core.utils.fichiers import ecrire_json
 from core.utils.qobject import is_valid_qobject
 from core.utils.stat_popup import GraphWidget
 from core.utils.tooltip import set_tooltip
@@ -199,8 +200,7 @@ class ClaudeUsageWidget(BaseWidget):
         if not nouvelles:
             return
         try:
-            with open(_FICHIER_ALERTES, "w", encoding="utf-8") as f:
-                json.dump({"signalees": sorted(deja)[-20:]}, f)
+            ecrire_json(_FICHIER_ALERTES, {"signalees": sorted(deja)[-20:]})
         except OSError as e:
             logging.debug("Claude : %s non enregistré : %s", _FICHIER_ALERTES, e)
         icone = os.path.join(SCRIPT_PATH, "assets", "images", "app_transparent.png")

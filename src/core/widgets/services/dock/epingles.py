@@ -6,6 +6,8 @@ quelles fenêtres appartiennent à chacune de ses icônes.
 
 Une icône du dock est reconnue à partir de son `launch` :
 - `shell:AppsFolder\\<AUMID>` : l'identifiant d'appli Windows (AUMID) de la fenêtre ;
+- `explorer.exe` suivi d'une appli (`shell:AppsFolder\\...`, raccourci, programme) : l'appli
+  visée, jamais l'Explorateur, qui n'est ici qu'un lanceur ;
 - un chemin ou un nom d'exécutable (`C:\\...\\slack.exe`, `explorer.exe`) : le processus ;
 - un raccourci `.lnk` : son AUMID et l'exécutable qu'il lance.
 - `Update.exe --processStart appli.exe` (Slack, Claude, Discord) : l'appli lancée ;
@@ -17,6 +19,7 @@ Le champ `process` de la config force le ou les processus quand rien de tout ça
 
 import logging
 import ntpath
+import re
 import shlex
 from typing import Any
 
@@ -27,6 +30,15 @@ _ALIAS_EXE = {
     "wt.exe": "windowsterminal.exe",
     "code.cmd": "code.exe",
 }
+# Applis dont la fenêtre ne donne pas toujours l'AUMID : leur programme est connu
+_AUMID_EXE = {
+    "microsoft.windows.explorer": "explorer.exe",
+    "microsoft.visualstudiocode": "code.exe",
+    "docker.dockerforwindows.settings": "docker desktop.exe",
+}
+_PREFIXE_APPSFOLDER = re.compile(r'^"?shell:appsfolder[\\/]', re.IGNORECASE)
+# Installateurs et outils de mise à jour : « Slack Setup.exe » n'est pas Slack
+_MOTS_INSTALLATEUR = {"setup", "install", "installer", "uninstall", "uninstaller", "update", "updater"}
 # Fenêtres de console (cmd, PowerShell, WSL) : leur processus est le shell, pas le
 # terminal ; elles reviennent à l'icône Terminal du dock
 _CLASSES_TERMINAL = {"consolewindowclass", "cascadia_hosting_window_class"}
@@ -64,11 +76,17 @@ def _reduire(texte: str) -> str:
 
 
 def _nom_correspond(nom: str, exe: str) -> bool:
-    """« Zen » ↔ zen.exe, « Spark » ↔ Spark Desktop.exe, « Slack » ↔ slack.exe."""
+    """« Zen » ↔ zen.exe, « Spark » ↔ Spark Desktop.exe, « Slack » ↔ slack.exe.
+
+    Le nom doit être tout le programme ou son premier mot entier : « Code » ne prend ni
+    CodeSetup.exe ni codeium.exe."""
     if not nom or not exe:
         return False
-    racine = _reduire(exe[:-4] if exe.endswith(".exe") else exe)
-    return racine == nom or (len(nom) >= 4 and racine.startswith(nom))
+    racine = exe.lower().removesuffix(".exe")
+    if _reduire(racine) == nom:
+        return True
+    mots = re.findall(r"[^\W_]+", racine)
+    return len(nom) >= 4 and bool(mots) and mots[0] == nom and not _MOTS_INSTALLATEUR.intersection(mots)
 
 
 def _premier_element(commande: str) -> tuple[str, str]:
@@ -112,9 +130,12 @@ def _depuis_raccourci(chemin: str) -> Correspondance:
     try:
         from core.utils.win32.bindings.ole32 import create_dispatch
 
-        cible = create_dispatch("WScript.Shell").CreateShortcut(chemin).TargetPath
-        if cible and str(cible).lower().endswith(".exe"):
-            resultat.exes.add(_exe(str(cible)))
+        raccourci = create_dispatch("WScript.Shell").CreateShortcut(chemin)
+        cible = str(raccourci.TargetPath or "")
+        if cible.lower().endswith(".exe"):
+            vise = _depuis_programme(cible, str(raccourci.Arguments or ""))
+            resultat.exes |= vise.exes
+            resultat.aumids |= vise.aumids
     except Exception as e:
         logging.debug("Dock : cible du raccourci %s illisible : %s", chemin, e)
     return resultat
@@ -141,21 +162,40 @@ def _depuis_lancement(launch: str, process: str | list[str] | None) -> Correspon
         return Correspondance(exes={_exe(n) for n in noms if n.strip()})
 
     launch = (launch or "").strip()
-    bas = launch.lower()
-    if bas.startswith("shell:appsfolder\\") or bas.startswith("shell:appsfolder/"):
-        aumid = launch[len("shell:appsfolder\\") :].split()[0].strip('"')
-        resultat = Correspondance(aumids={aumid.lower()})
-        # Applis classiques listées par leur chemin ({GUID}\Dossier\appli.exe)
-        if aumid.lower().endswith(".exe"):
-            resultat.exes.add(_exe(aumid))
-        return resultat
+    if _PREFIXE_APPSFOLDER.match(launch):
+        return _depuis_appsfolder(launch)
 
     programme, arguments = _premier_element(launch)
     if not programme or "://" in programme:
         return Correspondance()
     if programme.lower().endswith(".lnk"):
         return _depuis_raccourci(programme)
+    return _depuis_programme(programme, arguments)
+
+
+def _depuis_appsfolder(cible: str) -> Correspondance:
+    """`shell:AppsFolder\\<AUMID>` : l'AUMID peut contenir des espaces (chemin d'une appli classique)."""
+    aumid = _PREFIXE_APPSFOLDER.sub("", cible.strip()).strip().strip('"').lower()
+    if not aumid:
+        return Correspondance()
+    resultat = Correspondance(aumids={aumid})
+    # Applis classiques listées par leur chemin ({GUID}\Dossier\appli.exe)
+    if aumid.endswith(".exe"):
+        resultat.exes.add(_exe(aumid))
+    elif aumid in _AUMID_EXE:
+        resultat.exes.add(_AUMID_EXE[aumid])
+    return resultat
+
+
+def _depuis_programme(programme: str, arguments: str) -> Correspondance:
     exe = _exe(programme)
+    if exe == "explorer.exe" and arguments.strip():
+        # L'Explorateur ne sert que de lanceur : c'est l'appli visée qui compte
+        if _PREFIXE_APPSFOLDER.match(arguments.strip()):
+            return _depuis_appsfolder(arguments)
+        vise = arguments.strip().strip('"')
+        if vise.lower().endswith((".lnk", ".exe")) and not vise.startswith("/"):
+            return _depuis_lancement(f'"{vise}"', None)
     if exe == "update.exe":
         # Lanceur Squirrel : Update.exe --processStart "slack.exe"
         morceaux = arguments.replace('"', " ").split()
@@ -234,13 +274,19 @@ class _RegistreDock(QObject):
         utiles = [c for c in correspondances if not c.vide()]
         if self._par_dock.get(cle) == utiles:
             return
+        nouveau = cle not in self._par_dock
         self._par_dock[cle] = utiles
-        dock.destroyed.connect(lambda *_: self.retirer(cle))
+        if nouveau:
+            dock.destroyed.connect(lambda *_: self.retirer(cle))
         self.modifie.emit()
 
     def retirer(self, cle: int) -> None:
-        if self._par_dock.pop(cle, None) is not None:
+        if self._par_dock.pop(cle, None) is None:
+            return
+        try:
             self.modifie.emit()
+        except RuntimeError:
+            pass  # fermeture de YASB : le registre est détruit avant les docks
 
     def est_dans_le_dock(self, hwnd: int, window_data: dict[str, Any]) -> bool:
         return any(correspond(hwnd, window_data, c) for liste in self._par_dock.values() for c in liste)
