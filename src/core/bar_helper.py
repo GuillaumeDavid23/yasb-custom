@@ -336,6 +336,7 @@ class AutoHideManager(QObject):
     def show_bar(self):
         """Show the bar when mouse hovers over detection zone"""
         if not self.bar_widget.isVisible() and self._is_enabled:
+            AppBarManager().remettre_devant(self.bar_widget)
             self.bar_widget.show()
 
     def _is_child_of_bar(self, widget: QObject | None) -> bool:
@@ -670,6 +671,16 @@ class AppBarManager(QAbstractNativeEventFilter):
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, self._swp_flags)
                 self._bar_intended_state[hwnd] = True
 
+    def remettre_devant(self, bar_widget: Bar) -> None:
+        """Ramène au premier plan une barre renvoyée derrière par une appli en plein écran.
+
+        Le masquage automatique désinscrit l'AppBar : Windows n'annonce alors plus la fin du
+        plein écran, et la barre s'ouvrirait derrière les autres fenêtres jusqu'au redémarrage."""
+        for hwnd, barre in self._bars.items():
+            if barre is bar_widget and not self._bar_intended_state.get(hwnd, True):
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, self._swp_flags)
+                self._bar_intended_state[hwnd] = True
+
 
 class _RECT(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
@@ -808,6 +819,7 @@ class MaximizedWindowWatcher(QObject):
         if self.bar_widget.autohide_manager:
             self.bar_widget.autohide_manager.cleanup()
             self.bar_widget.autohide_manager = None
+        AppBarManager().remettre_devant(self.bar_widget)
         # Ensure bar is visible
         if not self.bar_widget.isVisible():
             self.bar_widget.show()
