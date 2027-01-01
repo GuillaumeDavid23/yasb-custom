@@ -8,9 +8,11 @@ from PyQt6.QtCore import QEventLoop, QPoint, QTimer
 from PyQt6.QtGui import QContextMenuEvent
 from PyQt6.QtWidgets import QApplication, QMenu
 
+from core import bar_helper
 from core.bar import Bar
 from core.bar_helper import AppBarManager
 from core.utils.win32 import app_bar
+from core.utils.win32.constants import HWND_BOTTOM, HWND_TOPMOST
 from core.validation.bar import BarConfig
 
 type MakeBar = Callable[..., Bar]
@@ -170,6 +172,40 @@ def test_app_bar_registration(
     make_bar(window_flags=window_flags)
 
     assert bool(registered_bars) == registered
+
+
+@pytest.mark.parametrize("sortie", ["souris au bord", "plus de fenêtre dessus"])
+def test_le_dock_revient_devant_apres_un_plein_ecran(make_bar: MakeBar, monkeypatch: pytest.MonkeyPatch, sortie: str):
+    """La fin du plein écran n'est jamais annoncée : le masquage automatique a désinscrit l'AppBar."""
+    places: list[int] = []
+    monkeypatch.setattr(bar_helper, "SetWindowPos", lambda hwnd, apres, *_: places.append(apres))
+    bar = make_bar(
+        animation={"enabled": False},
+        window_flags={"always_on_top": True, "hide_on_fullscreen": True, "hide_on_maximized": True},
+    )
+    veilleur = bar._maximized_watcher
+    assert veilleur is not None
+    veilleur._poll_timer.stop()
+    gestion = AppBarManager()
+    hwnd = int(bar.winId())
+    monkeypatch.setitem(gestion._bars, hwnd, bar)
+    monkeypatch.setitem(gestion._bar_intended_state, hwnd, True)
+    monkeypatch.setattr(gestion, "_is_foreground_excluded", lambda: False)
+
+    gestion._handle_fullscreen(hwnd, True)
+    veilleur._enable_autohide()
+    assert places[-1] == HWND_BOTTOM
+    bar.hide()
+
+    if sortie == "souris au bord":
+        assert bar.autohide_manager is not None
+        bar.autohide_manager.show_bar()
+    else:
+        veilleur._disable_autohide()
+
+    assert bar.isVisible()
+    assert places[-1] == HWND_TOPMOST
+    assert gestion._bar_intended_state[hwnd]
 
 
 @pytest.mark.parametrize("animation_type", ["slide", "fade"])
